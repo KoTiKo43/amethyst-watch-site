@@ -74,15 +74,13 @@ function showLoadError(error) {
 function renderCamp(data) {
     allBuildings = Array.isArray(data.buildings) ? data.buildings : [];
 
-    /* Черновики прячем: это учебные образцы для мини-задания №3 */
-    const visible = allBuildings.filter((b) => b.status !== "draft");
+    grid.innerHTML = allBuildings.map(renderBuildingCard).join("");
 
-    grid.innerHTML = visible.map(renderBuildingCard).join("");
-
-    const byParam = sumParams(visible);
+    const byParam = sumParams(allBuildings);
 
     updateCampParams(byParam);
-    renderCampSummary(visible, byParam);
+    updateBuildingsCounter();
+    renderCampSummary(allBuildings, byParam);
 
     initCardAnimations();
 }
@@ -152,8 +150,7 @@ function costBlock(cost) {
         </p>`;
 }
 
-/* Блок "Требования к эксплуатации": персонал, нужные постройки,
-   договоры. Порядок пунктов - как в досье на этапе 0 */
+/* Блок "Требования к эксплуатации": персонал, нужные постройки, договоры. */
 function requirementsBlock(req) {
     if (!req) {
         return "";
@@ -183,9 +180,7 @@ function requirementsBlock(req) {
 }
 
 /* Таблица эффектов. Колонки у построек разные (у бара четыре, у
-   укреплений одна), поэтому и шапка, и строки едут из данных.
-   Выравнивание, как на этапе 0: первая колонка слева, остальные
-   по центру */
+   укреплений одна), поэтому и шапка, и строки едут из данных. */
 function effectsTable(effects) {
     if (!effects || !effects.rows || effects.rows.length === 0) {
         return "";
@@ -230,8 +225,7 @@ function renderUpgrade(up) {
         "<li>Параметр: " + esc(p.name) + " <b>" + bonusText(p.bonus) + "</b></li>"
     );
 
-    /* Заметки - свободный текст; числа со знаком (+2) выделяем
-       золотым, как в досье на этапе 0 */
+    /* Заметки - свободный текст; числа со знаком (+2) выделяем золотым */
     for (const note of up.notes || []) {
         items.push("<li>" + boldSigned(note) + "</li>");
     }
@@ -967,21 +961,10 @@ function rescueHeader(card, smooth) {
     });
 }
 
-/* Закрытие по клавише Escape (мини-задание).
- *
+/* Закрытие по клавише Escape.
  * Esc       - закрывает верхнюю открытую карточку;
  * Shift+Esc - закрывает сразу все открытые.
- *
- * Селектор "details.card.building[open]" принципиален: он не цепляет
- * вложенные details улучшений (те тоже открываются через [open], но
- * по Esc закрывать нужно именно карточки).
- *
- * Отдельная забота - фокус. После клика по шапке фокус остаётся на
- * <summary>, и первое же нажатие клавиши переводит его в режим
- * :focus-visible - вокруг шапки расцветает жёлтая рамка. Поэтому
- * после закрытия фокус снимаем (blur). Клавиатурным пользователям
- * рамка всё равно остаётся: пока они ходят по шапкам Tab'ом,
- * focus-visible включён по-честному */
+ */
 function onDocumentKeydown(event) {
     if (event.key !== "Escape") {
         return;
@@ -992,20 +975,13 @@ function onDocumentKeydown(event) {
     );
 
     if (openCards.length === 0) {
-        /* Закрывать нечего, но фокус с шапки снять стоит: иначе само
-           нажатие Esc "включит" жёлтую рамку на сфокусированной
-           шапке закрытой карточки */
         releaseFocus();
         return;
     }
 
-    /* У Chrome есть встроенное поведение: Esc сам закрывает открытый
-       <details> - мгновенно и без нашей анимации. Отменяем его и
-       закрываем по-своему */
     event.preventDefault();
 
     if (!grid.classList.contains("anim")) {
-        /* prefers-reduced-motion: анимировать нечем, закрываем сразу */
         for (const card of openCards) {
             card.open = false;
         }
@@ -1018,9 +994,7 @@ function onDocumentKeydown(event) {
     releaseFocus();
 }
 
-/* Снимаем фокус, если он внутри сетки карточек. После закрытия
-   карточки он всё равно потерялся бы (контент спрятан) - так уводим
-   его в body заранее и без жёлтой рамки */
+/* Снимаем фокус, если он внутри сетки карточек */
 function releaseFocus() {
     const focused = document.activeElement;
 
@@ -1029,27 +1003,18 @@ function releaseFocus() {
     }
 }
 
-/* ================================================================
- * МИНИ-ЗАДАНИЕ №4 - счётчик построек над сеткой
- * ------------------------------------------------------------
- * В settlement.html уже готово место: <span id="buildings-counter">
- * в абзаце под заголовком "Постройки". Напиши функцию, которая
- * выводит туда строку вида "Построено: 2 · Проекты: 0" и вызови её
- * в renderCamp рядом с updateCampParams.
- *
- * Всё нужное уже есть:
- *   - данные лежат в переменной allBuildings (её заполняет renderCamp);
- *   - "построенные" - это allBuildings.filter(b => b.status === "built"),
- *     "проекты" - b.status === "project" (черновики не считаем);
- *   - количество - .length у массива;
- *   - найти элемент - document.getElementById("buildings-counter");
- *   - записать текст - свойство .textContent (или innerHTML, если
- *     захочешь выделить числа тегом <b>, как в метках карточек).
- *
- * Как проверить себя: открой buildings.json, найди черновик
- * "Каменный карьер" и поставь ему "status": "project" - после
- * обновления страницы счётчик должен показать "Проекты: 1".
- * ================================================================ */
+function updateBuildingsCounter() {
+    const counter = document.getElementById("buildings-counter");
+
+    if (!counter) {
+        return;
+    }
+
+    const built = allBuildings.filter(b => b.status === "built");
+    const projects = allBuildings.filter(b => b.status === "project");
+
+    counter.textContent = "Построено: " + built + " · Проекты: " + projects;
+}
 
 /* Поехали: скрипт подключён с defer, DOM уже построен */
 loadCampData();

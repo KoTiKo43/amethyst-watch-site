@@ -76,25 +76,42 @@
             ]
         },
         {
-            "_comment": "МИНИ-ЗАДАНИЕ №3. Это черновик-образец: пока status = draft, страница его не показывает. Скопируй этот блок для новых зданий и поменяй status на built или project — карточка появится сама. Числа и тексты здесь выдуманные, замени на настоящие из описания на сервере.",
-            "name": "Каменный карьер",
-            "status": "draft",
-            "image": "img/settlement.jpg",
-            "imageAlt": "Каменный карьер (заглушка — замени на свою картинку)",
-            "description": "Добывает камень для строек аванпоста. Черновик: заполни по описанию с сервера.",
-            "cost": { "materials": 2000, "gold": 500 },
-            "requirements": { "staff": 10 },
+            "status": "built",
+            "image": "img/INV_Bastion.webm",
+            "imageAlt": "Падший дракон",
+            "description": "Падший Дракон",
+            "cost": { "materials": 1000, "gold": 0 },
+            "requirements": { "staff": 20 },
             "params": [
                 { "name": "Производство", "bonus": 1 }
             ],
             "effects": {
-                "caption": "Активные эффекты",
+                "caption": "Пассивный эффект",
                 "columns": ["Эффект"],
                 "rows": [
-                    ["Черновик: впиши настоящий эффект постройки."]
+                    ["Позволяет возводить Кабинеты, которые налагают специальные Эффекты на поселения."]
                 ]
             },
-            "upgrades": []
+            "upgrades": [
+                {
+                    "name": "Ядро Барьера",
+                    "status": "built",
+                    "cost": { "materials": 0, "gold": 0 },
+                    "requirements": { "staff": 0 },
+                    "params": [
+                        { "name": "Военное дело", "bonus": 1 }
+                    ]
+                },
+                {
+                    "name": "Склады",
+                    "status": "built",
+                    "cost": { "materials": 0, "gold": 0 },
+                    "requirements": { "staff": 0 },
+                    "params": [
+                        { "name": "Порядок", "bonus": 1 }
+                    ]
+                }
+            ]
         }
     ]
 }
