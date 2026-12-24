@@ -231,29 +231,210 @@ img.blurred-border-amethyst {
     margin: 0;
 }
 
-/* 4.2. Карточка постройки */
-.card.building {
+/* 4.2. Карточки построек: сетка + сворачивание (details / summary) */
+
+/* Сетка карточек */
+.buildings-grid {
     display: grid;
-    grid-template-columns: 300px 1fr;
-    gap: 20px;
-    align-items: start;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 12px;
 }
 
-.card.building figure {
+/* Карточка постройки - сворачиваемая. Баннер прижимаем к краям,
+   поэтому внутренние отступы задаём шапке и досье по отдельности */
+details.card.building {
+    padding: 0;
+    margin-bottom: 0; /* вертикальные отступы в сетке делает gap */
     overflow: hidden;
 }
 
-.card.building figure img {
-    border-radius: 10px;
+/* Открытая карточка */
+details.card.building[open] {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    column-gap: 20px;
 }
 
+details.card.building[open]:hover {
+    transform: none; /* раскрытой карточке подъём при наведении не нужен */
+}
+
+/* 4.2.1. Шапка карточки - всегда видна, кликается, фокусируется */
+.building-header {
+    position: relative;
+    display: block;
+    padding: 0 16px 14px;
+    cursor: pointer;
+    list-style: none;
+}
+
+.building-header::-webkit-details-marker {
+    display: none;
+}
+
+/* Клавиатурная навигация */
+.building-header:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: -2px;
+    border-radius: 12px;
+}
+
+/* Баннер свёрнутой карточки */
+.building-banner {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    border-radius: 8px;
+    margin: 16px 0 10px;
+}
+
+.building-name {
+    margin: 0;
+    font-size: 1.15rem;
+    color: var(--amethyst-glow);
+}
+
+/* Строка меток: статус + вклад в параметры лагеря */
+.building-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.building-tag {
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    padding: 2px 10px;
+    font-size: 0.8rem;
+}
+
+.building-tag b {
+    color: var(--gold);
+}
+
+/* Статус постройки: базовый (нейтральный) вид */
+.status-badge {
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    padding: 2px 10px;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+details.card.building[data-status="built"] .status-badge {
+    border-color: var(--success);
+    color: var(--success);
+    background-color: color-mix(in srgb, var(--success) 15%, transparent);
+}
+
+details.card.building[data-status="project"] .status-badge {
+    border-color: var(--gold);
+    color: var(--gold);
+    background-color: color-mix(in srgb, var(--gold) 15%, transparent);
+}
+
+/* Шеврон поверх баннера - тёмный кружок с треугольником */
+.building-header::after {
+    content: "▸";
+    position: absolute;
+    top: 22px;
+    right: 26px;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--bg-dark) 75%, transparent);
+    color: var(--gold);
+    font-size: 0.9rem;
+    line-height: 1;
+    transition: transform 0.25s;
+}
+
+.buildings-grid details[open] .building-header::after {
+    transform: rotate(90deg);
+}
+
+/* 4.2.2. Полное досье (видно только у открытой карточки) */
 .building-body {
-    min-width: 0;
+    min-width: 0; /* разрешаем ужаться внутри Grid-колонки */
 }
 
 .building-body h4 {
-    margin: 6px 0 6px;
+    margin: 6px 0;
     font-size: 0.95rem;
+}
+
+/* Открытая карточка: шапка превращается в сайдбар с крупным баннером */
+details.card.building[open] > .building-header {
+    padding: 16px;
+}
+
+details.card.building[open] .building-banner {
+    height: auto;
+    aspect-ratio: auto;
+    margin: 0 0 12px;
+}
+
+/* Отступы живут на внутреннем слое: клип-обёртка .building-body
+   обязана уметь сжиматься в строгий ноль */
+details.card.building[open] .building-dossier {
+    padding: 16px 16px 16px 0;
+}
+
+/* 4.2.3. Плавное раскрытие досье */
+.building-reveal {
+    display: grid;
+}
+
+.buildings-grid.anim .building-reveal {
+    grid-template-rows: 0fr;
+    /* Сворачиваем быстрее, чем раскрываем: в хвосте анимации
+    карточка уже «висит» на высоте сайдбара с баннером, и
+    затянутый хвост выглядит как зависание */
+    transition: grid-template-rows 0.3s ease;
+}
+
+.buildings-grid.anim .building-reveal.is-open {
+    grid-template-rows: 1fr;
+    transition-duration: 0.45s;
+}
+
+.building-reveal > .building-body {
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* 4.2.4. Диагональное раскрытие */
+.buildings-grid.is-flipping {
+    /* Сворачивающаяся карточка временно шире своей ячейки и выходит
+       за правый край. clip, в отличие от hidden, не создаёт полосу
+       прокрутки; по вертикали ничего не режется — сочетание
+       «clip + visible» допустимо */
+    overflow-x: clip;
+}
+
+.buildings-grid.is-flipping details.card.building {
+    position: relative;
+    align-self: start;
+}
+
+/* Летящая карточка поверх остальных: её досье наезжает на
+   соседей, съезжающих вверх */
+.buildings-grid.is-flipping details.card.building[open],
+.buildings-grid.is-flipping details.card.building.is-closing {
+    z-index: 2;
+}
+
+/* Сворачивание: карточка возвращается в свою ячейку сразу, не
+   дожидаясь снятия [open] в конце анимации */
+details.card.building[open].is-closing {
+    grid-column: auto;
 }
 
 /* 4.3. Мета-строки - построек и досье */
@@ -276,7 +457,7 @@ img.blurred-border-amethyst {
     font-size: 0.9rem;
 }
 
-/* Групповой разделитель «·» между пунктами - общий для обеих */
+/* Групповой разделитель между пунктами */
 .building-meta .item:not(:last-child)::after,
 .char-meta .item:not(:last-child)::after {
     content: "·";
@@ -306,8 +487,7 @@ img.blurred-border-amethyst {
     color: var(--gold);
 }
 
-/* Плитки параметров лагеря - тоже Grid: auto-fit сам подбирает
-   число колонок под ширину (modern CSS, без media-запросов) */
+/* Плитки параметров лагеря */
 .building-bonuses.camp-bonuses {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -499,6 +679,13 @@ img.blurred-border-amethyst {
     font-size: 0.9rem;
 }
 
+/* Обёртка для широких таблиц: на узких экранах таблица эффектов
+   (4 колонки, ~480px минимум) прокручивается внутри карточки,
+   а не распирает страницу */
+.table-scroll {
+    overflow-x: auto;
+}
+
 .bonus-table th,
 .bonus-table td {
     padding: 6px 8px;
@@ -623,18 +810,23 @@ figure.settlement img {
         max-width: 300px;
         margin: 0 auto 16px;
     }
-}
 
-/* 8.2. Телефон (до 560px): Grid-карточка складывается в одну колонку */
-@media (max-width: 560px) {
-    .card.building {
-        grid-template-columns: 1fr;
+    /* Открытая карточка постройки - в одну колонку: широкое досье
+       не помещается рядом с баннером-сайдбаром */
+    details.card.building[open] {
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    .card.building figure {
-        width: 100%;
-        max-width: 300px;
-        margin: 0 auto 16px;
+    details.card.building[open] .building-dossier {
+        padding: 0 16px 16px;
+    }
+}
+
+/* 8.2. Телефон (до 560px): компактнее заголовок. Высоту баннера
+   не трогаем - aspect-ratio сам подстраивается под ширину */
+@media (max-width: 560px) {
+    .building-name {
+        font-size: 1.05rem;
     }
 }
 
@@ -650,7 +842,12 @@ figure.settlement img {
         transform: none;
     }
 
-    .char-face::after {
+    .char-face::after,
+    .building-header::after {
+        transition: none;
+    }
+
+    .buildings-grid.anim .building-reveal {
         transition: none;
     }
 
@@ -806,6 +1003,10 @@ figure.settlement img {
     font: inherit;
 }
 
+.application-form__select {
+    appearance: none;
+}
+
 .application-form__textarea {
     resize: vertical;
     min-height: 110px;
@@ -828,12 +1029,9 @@ figure.settlement img {
 .application-form__select {
     appearance: none;
     padding-right: 38px;
-    background-image:
-        linear-gradient(45deg, transparent 38%, var(--gold) 38% 62%, transparent 62%),
-        linear-gradient(135deg, transparent 38%, var(--gold) 38% 62%, transparent 62%);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23d9b24c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 20px center, right 14px center;
-    background-size: 6px 6px;
+    background-position: right 14px center;
     cursor: pointer;
 }
 
@@ -918,15 +1116,11 @@ figure.settlement img {
 .application-form__input[type="checkbox"]:checked {
     border-color: var(--amethyst);
     background-image:
-        linear-gradient(45deg, transparent 36%, var(--gold) 36% 64%, transparent 64%),
-        linear-gradient(131deg, transparent 40%, var(--gold) 40% 60%, transparent 60%),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath d='M1 5.5 4.5 9 11 1.5' fill='none' stroke='%23d9b24c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
         linear-gradient(135deg, var(--amethyst), var(--glow));
     background-repeat: no-repeat;
-    background-position:
-        left 4px bottom 5px,
-        left 7px bottom 5px,
-        center;
-    background-size: 5px 5px, 7px 8px, 100% 100%;
+    background-position: center;
+    background-size: 11px 9px, 100% 100%;
     box-shadow: 0 0 8px var(--shadow-card);
 }
 
@@ -1081,15 +1275,16 @@ figure.settlement img {
 
 
 /* ================================================================
-   11. ЖИВЫЕ ПОДСКАЗКИ ФОРМЫ И ХРОНИКА ВЫЛАЗОК
+   11. ЛР5: ЖИВЫЕ ПОДСКАЗКИ ФОРМЫ И ХРОНИКА ВЫЛАЗОК
    ================================================================ */
 
-/* 11.1. Подсказки под полями */
+/* 11.1. Подсказки под полями: ошибка — красным, обычная
+   (счётчик символов) — приглушённым цветом базового правила */
 .application-form__hint--error {
     color: var(--danger);
 }
 
-/* Кнопка "отправлено" */
+/* Кнопка «в полёте»: POST ушёл — не жмём второй раз */
 .application-form__submit:disabled {
     opacity: 0.6;
     cursor: wait;
@@ -1101,7 +1296,8 @@ figure.settlement img {
     margin-bottom: 16px;
 }
 
-/* 11.3. Правила оформления записи */
+/* 11.3. Правила оформления записи — по шаблону Дозора:
+   обязательные поля и большое нестрогое поле хроники */
 .chronicle-rules {
     padding: 20px;
     margin-bottom: 24px;
@@ -1150,7 +1346,8 @@ figure.settlement img {
     color: var(--gold);
 }
 
-/* 11.4. Лента вылазок */
+/* 11.4. Лента вылазок: панель статуса и место под карточки.
+   Контейнер прозрачный — рамкой и фоном обладает каждая карточка */
 .chronicle-feed {
     display: flex;
     flex-direction: column;
@@ -1165,8 +1362,7 @@ figure.settlement img {
     gap: 12px;
 }
 
-/* Строка состояния: статус (с тонкой окраской) и счётчик до обновления */
-.chronicle-feed__state {
+.chronicle-feed__status {
     color: var(--text-muted);
     font-size: 0.9em;
 }
@@ -1216,53 +1412,9 @@ figure.settlement img {
     padding: 16px 8px;
 }
 
-/* 11.5. Журнал вылазок - та же лента одной таблицей */
-.chronicle-log {
-    padding: 0 20px 8px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background-color: var(--bg-card);
-    overflow-x: auto; /* на узком экране журнал прокручивается, а не ломается */
-    animation: fade-up 0.5s ease-out both;
-}
-
-.chronicle-log__table {
-    width: 100%;
-    min-width: 560px; /* уже этого колонки слипаются - включается прокрутка */
-    border-collapse: collapse;
-    font-size: 0.9rem;
-}
-
-.chronicle-log__table caption {
-    padding: 16px 12px 10px;
-    text-align: left;
-    color: var(--amethyst-glow);
-    font-weight: 600;
-}
-
-.chronicle-log__table th,
-.chronicle-log__table td {
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--border);
-}
-
-/* Шапка журнала; выравнивание колонок задаём утилитами .ta-* в HTML */
-.chronicle-log__table th {
-    color: var(--gold);
-    border-top: 2px solid var(--gold);
-    border-bottom: 2px solid var(--gold);
-    background-color: var(--bg-elevated);
-}
-
-.chronicle-log__table tbody tr:hover td {
-    background-color: var(--bg-elevated);
-}
-
-.chronicle-log__table tbody tr:last-child td {
-    border-bottom: none;
-}
-
-/* 11.6. Карточка вылазки */
+/* 11.5. Карточка вылазки: поля карточки повторяют шаблон
+   оформления записи — название, дата, длительность, участники,
+   краткая сводка и свёрнутая хроника событий */
 .mission-card {
     padding: 20px;
     border: 1px solid var(--border);
@@ -1359,7 +1511,8 @@ figure.settlement img {
     color: var(--gold);
 }
 
-/* Поле с хроникой событий */
+/* Большое нестрогое поле — хроника событий. Свёрнуто в details:
+   сводка уже рассказала главное, летопись разворачивают по желанию */
 .mission-card__chronicle {
     margin-top: 10px;
     border-top: 1px dashed var(--border);
@@ -1392,11 +1545,10 @@ figure.settlement img {
     margin: 0 0 8px;
 }
 
-/* 11.7. Отключение анимаций появления карточек */
+/* 11.6. Отключение анимаций появления карточек */
 @media (prefers-reduced-motion: reduce) {
 
     .chronicle-rules,
-    .chronicle-log,
     .mission-card {
         animation: none;
     }
