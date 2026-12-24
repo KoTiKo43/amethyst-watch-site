@@ -76,8 +76,9 @@
             ]
         },
         {
+            "name": "Падший дракон",
             "status": "built",
-            "image": "img/INV_Bastion.webm",
+            "image": "img/INV_Bastion.jpg",
             "imageAlt": "Падший дракон",
             "description": "Падший Дракон",
             "cost": { "materials": 1000, "gold": 0 },
