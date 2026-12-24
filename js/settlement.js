@@ -1010,8 +1010,8 @@ function updateBuildingsCounter() {
         return;
     }
 
-    const built = allBuildings.filter(b => b.status === "built");
-    const projects = allBuildings.filter(b => b.status === "project");
+    const built = allBuildings.filter(b => b.status === "built").length;
+    const projects = allBuildings.filter(b => b.status === "project").length;
 
     counter.textContent = "Построено: " + built + " · Проекты: " + projects;
 }
