@@ -49,17 +49,19 @@
           Текущие значения — сумма вкладов всех построенных сооружений.
         </p>
         <!-- Значения пересчитывает settlement.js из зданий и их
-             ПОСТРОЕННЫХ улучшений -->
+             ПОСТРОЕННЫХ улучшений. Запасные числа ниже -
+             для посетителей без JavaScript, их приходится обновлять
+             руками. data-param - ключ, по которому скрипт находит строку -->
         <ul class="building-bonuses camp-bonuses">
-          <li data-param="Производство" class="is-zero">Производство <b>0</b></li>
+          <li data-param="Производство">Производство <b>+1</b></li>
           <li data-param="Торговля" class="is-zero">Торговля <b>0</b></li>
           <li data-param="Достаток" class="is-zero">Достаток <b>0</b></li>
           <li data-param="Отдых">Отдых <b>+3</b></li>
-          <li data-param="Военное дело">Военное дело <b>+2</b></li>
+          <li data-param="Военное дело">Военное дело <b>+3</b></li>
           <li data-param="Образование" class="is-zero">Образование <b>0</b></li>
           <li data-param="Медицина" class="is-zero">Медицина <b>0</b></li>
           <li data-param="Здоровье" class="is-zero">Здоровье <b>0</b></li>
-          <li data-param="Порядок" class="is-zero">Порядок <b>0</b></li>
+          <li data-param="Порядок">Порядок <b>+1</b></li>
           <li data-param="Развитие" class="is-zero">Развитие <b>0</b></li>
           <li data-param="Культура" class="is-zero">Культура <b>0</b></li>
           <li data-param="Вера" class="is-zero">Вера <b>0</b></li>
