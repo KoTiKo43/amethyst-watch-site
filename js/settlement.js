@@ -5,6 +5,7 @@
  * ЧАСТЬ 1. ДАННЫЕ. Карточки построек, "Параметры
  * лагеря" и сводка собираются из buildings.json; ресурсы склада -
  * из resources.json (его ГМ правит одной строкой после сессии);
+ * журналы (изучение карты региона и другие записи) - из logs.json;
  * обзор "Что можно построить и улучшить" и фильтры карточек -
  * тоже из данных. Новое здание - один блок в JSON, HTML не трогаем.
  * Черновики (status: "draft") на страницу не попадают - это образцы
@@ -27,6 +28,16 @@ const BUILDINGS_URL = "buildings.json";
    мог обновлять запасы, не открывая большой buildings.json */
 const RESOURCES_URL = "resources.json";
 
+/* Журналы - записи не про постройки: изучение карты региона,
+   прогресс исследований и всё, что ГМ ведёт в формате
+   "дата - кто - что". Файл необязательный: не загрузился -
+   секция журналов остаётся спрятанной, страница работает дальше */
+const LOGS_URL = "logs.json";
+
+/* Префикс id карточки журнала - аналог CARD_ID_PREFIX у построек:
+   страхует адреса карточек разных видов от совпадения */
+const LOG_ID_PREFIX = "log-";
+
 /* Подписи статусов для бейджа карточки. built/project кроме подписи
    ещё и красят бейдж (CSS по data-status) */
 const STATUS_LABEL = { built: "Построено", project: "Проект" };
@@ -44,6 +55,10 @@ const grid = document.querySelector(".buildings-grid");
 const campList = document.querySelector(".camp-bonuses");
 const summarySlot = document.getElementById("camp-summary");
 
+/* Список карточек журналов. Секции может не быть на странице -
+   тогда logsList === null и весь код журналов молчит */
+const logsList = document.querySelector(".logs-list");
+
 /* Все загруженные здания (включая черновики): их видит счётчик
    построек и проверки проектов */
 let allBuildings = [];
@@ -52,6 +67,10 @@ let allBuildings = [];
    Тогда страница работает, но проверка "хватает ли материалов"
    в обзоре проектов пропускается (запасы неизвестны) */
 let campResources = null;
+
+/* Журналы из logs.json: null - файла нет (или не загрузился),
+   тогда секция журналов остаётся спрятанной */
+let campLogs = null;
 
 /* Итоговые параметры лагеря (та же карта, что питает список
    "Параметры лагеря" и сводку). Заполняется в renderCamp ДО
@@ -90,6 +109,24 @@ async function loadCampData() {
                 "Не удалось загрузить " + RESOURCES_URL +
                 " - проверка запасов в обзоре проектов отключена",
                 error
+            );
+        }
+
+        /* Журналы не критичны вдвойне: файла может не быть вовсе
+           (не каждому поселению он нужен). Не загрузился - прячем
+           секцию и пишем в консоль, страница работает дальше */
+        try {
+            const logsResponse = await fetch(LOGS_URL);
+
+            if (!logsResponse.ok) {
+                throw new Error("HTTP " + logsResponse.status);
+            }
+
+            campLogs = await logsResponse.json();
+        } catch (error) {
+            console.info(
+                "Не удалось загрузить " + LOGS_URL +
+                " - секция журналов спрятана (" + error.message + ")"
             );
         }
 
@@ -202,6 +239,7 @@ function validateBuildings(buildings) {
         checkEffectsRows(b.name, b.effects, errors);
         checkRequirementsFormat(b.name, b.requirements, knownParams, errors);
         checkUnlocks(b.name, b.unlocks, errors);
+        checkDossierImages(b.name, b, errors);
 
         for (const up of b.upgrades || []) {
             const owner = b.name + " → улучшение \"" +
@@ -339,6 +377,37 @@ function checkUnlocks(owner, unlocks, errors) {
     }
 }
 
+/* Картинки досье: у справочной картинки (referenceImage) и у
+   картинок галерей обязан быть src - без него на страницу
+   попадёт сломанный <img> вместо полезной информации */
+function checkDossierImages(owner, building, errors) {
+    const ref = building.referenceImage;
+
+    if (ref && !ref.src) {
+        errors.push(owner + ": справочная картинка (referenceImage)" +
+            " без src - нечего показывать");
+    }
+
+    for (const g of building.galleries || []) {
+        const title = g.title || "без названия";
+        const images = (g.images || []).map((im) =>
+            typeof im === "string" ? { src: im } : im
+        );
+
+        if (images.length === 0) {
+            errors.push(owner + ": галерея \"" + title + "\" пуста -" +
+                " нечего показать");
+        }
+
+        for (const im of images) {
+            if (!im.src) {
+                errors.push(owner + ": галерея \"" + title + "\"," +
+                    " картинка без src");
+            }
+        }
+    }
+}
+
 /* Требования "построено: ...". Это не ошибка, а замечание: кампания
    живёт, и проект может ссылаться на постройку, которую ещё не
    описали в файле (или на черновик-заготовку). Плашкой ГМа дёргать
@@ -413,8 +482,15 @@ function reportDataProblems(report) {
 function renderCamp(data) {
     allBuildings = Array.isArray(data.buildings) ? data.buildings : [];
 
-    /* Проверка данных */
-    reportDataProblems(validateCampData(data));
+    /* Проверка данных: постройки и, если загрузились, журналы.
+       Список проблем один на оба файла - плашка и консоль тоже */
+    const report = validateCampData(data);
+
+    if (campLogs) {
+        report.errors.push(...validateLogs(campLogs));
+    }
+
+    reportDataProblems(report);
 
     /* Суммы параметров - ДО отрисовки карточек: вердикт проекта в
        досье ("параметр Достаток: 0 из 3") сверяется с ними через
@@ -431,6 +507,7 @@ function renderCamp(data) {
     renderCampSummary(allBuildings, byParam);
     updateCampResources();     /* ресурсы склада */
     renderProjectsOverview();  /* обзор проектов */
+    renderLogs();              /* журналы (logs.json) */
     initBuildingsFilter();     /* фильтры карточек */
 
     openCardFromLocation();    /* досье по ссылке #имя-постройки */
@@ -444,10 +521,16 @@ function renderBuildingCard(b) {
     const tags = buildingTags(b);
     const affordable = b.status === "project" && checkProject(b).ok ? " is-affordable" : "";
 
+    /* Построено ли. От этого зависит, как показывать параметры:
+       золотые числа - работающие бонусы, серые пунктирные -
+       плановые, они заработают только после постройки */
+    const built = b.status === "built";
+
     return `
 <details class="card building${affordable}" id="${CARD_ID_PREFIX}${cardSlug(b.name)}" data-status="${esc(b.status)}">
   <summary class="building-header${b.image ? "" : " no-banner"}">
     ${b.image ? '<img class="building-banner" src="' + esc(b.image) + '" alt="' + esc(b.imageAlt || "") + '" />' : ""}
+    ${referenceImageHtml(b.referenceImage)}
     <h3 class="building-name">${esc(b.name)}</h3>
     <span class="building-tags">
       <span class="status-badge">${esc(badge)}</span>
@@ -461,15 +544,17 @@ function renderBuildingCard(b) {
         ${requirementsBlock(b.requirements)}
         ${b.status === "project" ? projectVerdictBlock(b) : ""}
         ${b.description ? "<p>" + esc(b.description) + "</p>" : ""}
-        ${notesBlock(b.notes)}
         ${(b.params || []).length > 0 ? `
-        <h4>Параметры лагеря</h4>
-        <ul class="building-bonuses">
+        <h4>Параметры лагеря${built ? "" : " (запланированы)"}</h4>
+        <ul class="building-bonuses${built ? "" : " is-planned"}">
           ${b.params.map((p) => "<li>" + esc(p.name) + " <b>" + bonusText(p.bonus) + "</b></li>").join("\n          ")}
-        </ul>` : ""}
+        </ul>
+        ${built ? "" : '<p class="meta-info">Бонусы заработают, когда постройку возведут.</p>'}` : ""}
         ${effectsBlocks(b.effects)}
         ${unlocksBlock(b.unlocks)}
+        ${notesBlock(b.notes)}
         ${upgradesBlock(b.upgrades)}
+        ${galleriesBlock(b.galleries)}
       </div>
     </div>
   </div>
@@ -630,6 +715,12 @@ function costBlock(cost, heading) {
         items.push('<span class="item">заслуги: ' + esc(cost.merit) + "</span>");
     }
 
+    /* Доп-условия цены, которых нет в числах: репутация, редкие
+       компоненты. Пишутся строкой или массивом строк */
+    for (const line of asList(cost.extra)) {
+        items.push('<span class="item">доп-условия: ' + esc(line) + "</span>");
+    }
+
     if (items.length === 0) {
         return "";
     }
@@ -667,8 +758,12 @@ function requirementsBlock(req) {
         items.push('<span class="item">параметр: ' + esc(p.name) +
             " ≥ " + esc(p.min) + "</span>");
     }
-    for (const text of req.other || []) {
-        items.push('<span class="item">условие: ' + esc(text) + "</span>");
+
+    /* Прочие условия эксплуатации - строка "Доп-Условия" из
+       топика Discord: присутствие персонажа, отсутствие дефицита.
+       other и extra - синонимы, принимаем оба */
+    for (const text of [...(req.other || []), ...asList(req.extra)]) {
+        items.push('<span class="item">доп-условия: ' + esc(text) + "</span>");
     }
 
     if (items.length === 0) {
@@ -680,6 +775,23 @@ function requirementsBlock(req) {
         <p class="building-meta">
           ${items.join("\n          ")}
         </p>`;
+}
+
+/* Вторая картинка шапки - справочная (листовка, свиток с
+ * услугами). Показывается только в раскрытой карточке, под
+ * баннером: шапка открытой карточки - это сайдбар, и справка
+ * встаёт "рядом с основной картинкой", как на доске в игре.
+ * Свёрнутый фронт карточки остаётся чистым - одна картинка */
+function referenceImageHtml(ref) {
+    if (!ref || !ref.src) {
+        return "";
+    }
+
+    return '<img class="building-banner building-reference" src="' +
+        esc(ref.src) + '" alt="' + esc(ref.alt || "") + '" />' +
+        (ref.caption
+            ? '\n    <p class="reference-caption">' + esc(ref.caption) + "</p>"
+            : "");
 }
 
 /* Эффекты постройки. Таблиц может быть НЕСКОЛЬКО - например,
@@ -776,18 +888,21 @@ function renderUpgrade(up) {
 
 /* ---------- Дополнения и блок "Открывает" ---------- */
 
-/* Дополнения к досье: то, что в Discord приезжает комментариями к
-   топику или правками статьи, но не ложится ни в один
-   типизированный блок. Свободный текст; числа со знаком -
-   золотым, как в заметках улучшений */
+/* Примечания постройки - свободный текст: дополнения к инфе,
+   которые ГМ оставлял в комментариях к посту или прямо в статье.
+   Числа со знаком подсвечиваются золотом, как в заметках
+   улучшений */
 function notesBlock(notes) {
-    if (!notes || notes.length === 0) {
+    const list = asList(notes);
+
+    if (list.length === 0) {
         return "";
     }
 
     return `
+        <h4>Примечания</h4>
         <ul class="building-notes">
-          ${notes.map((text) => "<li>" + boldSigned(text) + "</li>").join("\n          ")}
+          ${list.map((note) => "<li>" + boldSigned(note) + "</li>").join("\n          ")}
         </ul>`;
 }
 
@@ -818,6 +933,49 @@ function renderUnlock(u) {
             ${items.join("\n            ")}
           </ul>
         </details>`;
+}
+
+/* Галереи скриншотов - свёрнутые блоки внизу досье. Каждая
+ * галерея - своя тема ("Инфузии Элтэя", "Чертежи"): заголовок,
+ * необязательная подводка и сетка миниатюр. Клик по миниатюре
+ * открывает оригинал в новой вкладке - отдельный лайтбокс
+ * не заводим. loading="lazy" важен: скриншотов бывает много,
+ * грузим только те, что видны на экране */
+function galleriesBlock(galleries) {
+    if (!galleries || galleries.length === 0) {
+        return "";
+    }
+
+    return galleries.map((g) => {
+        /* Путь можно написать и строкой, и объектом с подписью */
+        const images = (g.images || []).map((im) =>
+            typeof im === "string" ? { src: im } : im
+        );
+
+        if (images.length === 0) {
+            return "";
+        }
+
+        const thumbs = images.map((im) =>
+            '<a class="gallery-item" href="' + esc(im.src) +
+            '" target="_blank" rel="noopener">' +
+            '<img src="' + esc(im.src) + '" alt="' +
+            esc(im.alt || im.caption || "") + '" loading="lazy" />' +
+            (im.caption
+                ? '<span class="gallery-caption">' + esc(im.caption) + "</span>"
+                : "") +
+            "</a>"
+        ).join("\n            ");
+
+        return `
+        <details class="gallery">
+          <summary>${esc(g.title || "Галерея")} <span class="gallery-count">${images.length} ${imagesWord(images.length)}</span></summary>
+          ${g.note ? '<p class="meta-info">' + esc(g.note) + "</p>" : ""}
+          <div class="gallery-grid">
+            ${thumbs}
+          </div>
+        </details>`;
+    }).join("");
 }
 
 /* ---------- Подсчёт параметров лагеря ---------- */
@@ -1105,7 +1263,13 @@ function collectProjects() {
 /* Обзор "Что можно построить и улучшить": каждый проект с вердиктом.
    Доступные поднимаются наверх - это и есть ответ "что делать
    дальше". Одна проверка (checkProject) кормит и обзор, и строку
-   в досье карточки - вердикты не могут разойтись */
+   в досье карточки - вердикты не могут разойтись.
+
+   Сам обзор свёрнут в разворачиваемый список: плитки проектов
+   нужны по делу ("что строим дальше?"), а постоянно отталкивать
+   карточки построек вниз им незачем. Счётчики вынесены в
+   заголовок - даже свёрнутым видно главное: сколько проектов
+   и сколько из них доступно прямо сейчас */
 function renderProjectsOverview() {
     const slot = document.getElementById("projects-overview");
 
@@ -1160,13 +1324,23 @@ function renderProjectsOverview() {
     }).join("");
 
     const ready = entries.filter((entry) => entry.verdict.ok).length;
+    const builds = entries.filter((entry) => entry.owner === null).length;
+    const upgrades = entries.length - builds;
 
     slot.innerHTML =
+        '<details class="projects-fold">\n' +
+        "  <summary>Проектов: " + entries.length +
+        " · построить: " + builds +
+        " · улучшить: " + upgrades +
+        " · доступно сейчас: " + ready + "</summary>\n" +
+        '  <div class="projects-fold-body">\n' +
         (ready > 0
-            ? '<p class="projects-ready">Доступно прямо сейчас: ' +
+            ? '    <p class="projects-ready">Доступно прямо сейчас: ' +
               ready + " из " + entries.length + "</p>\n"
             : "") +
-        '<ul class="projects-overview">' + rows + "\n</ul>";
+        '    <ul class="projects-overview">' + rows + "\n    </ul>\n" +
+        "  </div>\n" +
+        "</details>";
 }
 
 /* Строка-вердикт в досье проекта (постройки или улучшения): можно
@@ -1183,6 +1357,291 @@ function projectVerdictBlock(project) {
 
     return '\n        <p class="project-verdict ' +
         (v.ok ? "ok" : "blocked") + '">' + esc(text) + "</p>";
+}
+
+/* ================================================================
+ * ЖУРНАЛЫ (logs.json): карта региона и другие записи
+ * ================================================================ */
+
+/* Журнал - не постройка: у него нет ни статуса, ни стоимости,
+ * зато есть лента записей "дата - кто - что". Карточка журнала
+ * собирает из записей два вида:
+ *   - сводка "Текущий статус": по каждому региону берётся
+ *     ПОСЛЕДНЯЯ запись (свежие добавляются в конец файла, как
+ *     сообщения в ветку Discord) и рисуется полоской прогресса;
+ *   - "Вся история": все записи, свежие сверху.
+ * Запись без региона (просто текст) в сводку не попадает - ей
+ * нечего обновлять, - но в истории видна.
+ *
+ * Как у построек, у журнала может быть баннер (image и imageAlt)
+ * - карта региона, обложка исследования. Свёрнутая карточка
+ * режет её до 16/10, раскрытая показывает целиком */
+
+function renderLogs() {
+    const section = document.getElementById("camp-logs");
+
+    if (!section || !logsList || !campLogs) {
+        if (campLogs && Array.isArray(campLogs.logs) &&
+            campLogs.logs.length > 0 && !section) {
+            console.warn(
+                "В " + LOGS_URL + " есть журналы, а на странице нет" +
+                " секции с id=\"camp-logs\" (settlement.html) -" +
+                " показывать их негде"
+            );
+        }
+
+        return;
+    }
+
+    const logs = Array.isArray(campLogs.logs) ? campLogs.logs : [];
+
+    if (logs.length === 0) {
+        return;
+    }
+
+    logsList.innerHTML = logs.map(renderLogCard).join("");
+
+    /* Секция спрятана в HTML до тех пор, пока журналов нет */
+    section.hidden = false;
+}
+
+function renderLogCard(log) {
+    const entries = Array.isArray(log.entries) ? log.entries : [];
+    const current = logCurrentStatus(entries);
+    const slug = log.slug || cardSlug(log.name || "");
+
+    /* Сводка "Текущий статус": одна строка на регион */
+    let statusTable = "";
+
+    if (current.length > 0) {
+        const head = '<th class="ta-l">Регион</th>' +
+            '<th class="ta-c">Прогресс</th>' +
+            '<th class="ta-c">Обновлено</th>' +
+            '<th class="ta-l">Кто</th>';
+
+        const body = current.map(([region, entry]) =>
+            "            <tr>" +
+            "<td>" + esc(region) + "</td>" +
+            '<td class="ta-c">' + progressCell(entry) + "</td>" +
+            '<td class="ta-c">' + esc(formatDate(entry.date)) + "</td>" +
+            "<td>" + esc(entry.author || "") + "</td>" +
+            "</tr>"
+        ).join("\n");
+
+        statusTable = `
+        <h4>Текущий статус</h4>
+        <div class="table-scroll">
+          <table class="bonus-table log-table">
+            <caption class="sr-only">Текущий статус по регионам</caption>
+            <thead>
+              <tr>${head}</tr>
+            </thead>
+            <tbody>
+${body}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    /* История: свежие записи сверху */
+    const history = entries.slice().reverse().map((entry) =>
+        '<li><b class="log-date">' + esc(formatDate(entry.date)) + "</b>" +
+        (entry.author
+            ? ' <span class="log-author">· ' + esc(entry.author) + "</span>"
+            : "") +
+        " — " + logEntryLine(entry) + "</li>"
+    ).join("\n            ");
+
+    return `
+<details class="card log" id="${LOG_ID_PREFIX}${esc(slug)}">
+  <summary class="building-header log-header${log.image ? "" : " no-banner"}">
+    ${log.image ? '<img class="building-banner" src="' + esc(log.image) + '" alt="' + esc(log.imageAlt || "") + '" />' : ""}
+    <h3 class="building-name">${esc(log.name || "Журнал")}</h3>
+    <span class="building-tags">
+      <span class="status-badge log-badge">журнал</span>
+      <span class="building-tag">${entries.length} ${entriesWord(entries.length)}</span>
+    </span>
+  </summary>
+  <div class="building-reveal">
+    <div class="building-body">
+      <div class="building-dossier">
+        ${log.intro ? "<p>" + esc(log.intro) + "</p>" : ""}
+        ${statusTable}
+        <details class="log-history">
+          <summary>Вся история (${entries.length})</summary>
+          <ul class="log-entries">
+            ${history}
+          </ul>
+        </details>
+      </div>
+    </div>
+  </div>
+</details>`;
+}
+
+/* Последняя запись по каждому региону, регионы со свежими
+ * обновлениями - выше. "Последняя" - последняя в файле: журнал
+ * заполняется как ветка в Discord, новые сообщения приходят
+ * в конец. Сортировка - по дате этой записи (запись в формате
+ * ГГГГ-ММ-ДД сравнивается как строка, и это работает) */
+function logCurrentStatus(entries) {
+    const latest = new Map();
+
+    for (const entry of entries) {
+        if (entry.region) {
+            latest.set(entry.region, entry); // перезаписали - стала текущей
+        }
+    }
+
+    return Array.from(latest.entries()).sort((a, b) =>
+        String(b[1].date || "").localeCompare(String(a[1].date || ""))
+    );
+}
+
+/* Прогресс записи: "5/15" или "100%". Если узнаваемо - считаем
+ * проценты для полоски, иначе полоски не будет - останется текст.
+ * Возвращает число 0-100 или null */
+function parseProgress(value) {
+    if (typeof value !== "string") {
+        return null;
+    }
+
+    let match = value.match(/^(\d+)\s*\/\s*(\d+)$/);
+
+    if (match) {
+        const done = Number(match[1]);
+        const total = Number(match[2]);
+
+        return total > 0
+            ? Math.min(100, Math.max(0, Math.round(done / total * 100)))
+            : null;
+    }
+
+    match = value.match(/^(\d+(?:[.,]\d+)?)\s*%/);
+
+    if (match) {
+        return Math.min(100, Math.max(0, Number(match[1].replace(",", "."))));
+    }
+
+    return null;
+}
+
+/* Ячейка прогресса в сводке: полоска + число как в журнале */
+function progressCell(entry) {
+    if (entry.progress === undefined) {
+        return "—";
+    }
+
+    const percent = parseProgress(entry.progress);
+    const bar = percent === null
+        ? ""
+        : '<span class="log-progress"><span class="log-progress-fill" style="width:' +
+          percent + '%"></span></span> ';
+
+    return bar + "<b>" + esc(entry.progress) + "</b>";
+}
+
+/* "2026-07-27" -> "27.07.2026". Дата не в ISO - печатаем как
+ * есть: лучше кривая дата, чем пропавшая */
+function formatDate(date) {
+    const match = String(date || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+    return match
+        ? match[3] + "." + match[2] + "." + match[1]
+        : String(date || "");
+}
+
+/* Строка записи в истории: регион - прогресс - свободный текст,
+ * что-нибудь из этого может отсутствовать */
+function logEntryLine(entry) {
+    const bits = [];
+
+    if (entry.region) {
+        bits.push(esc(entry.region));
+    }
+    if (entry.progress !== undefined) {
+        bits.push("<b>" + esc(entry.progress) + "</b>");
+    }
+    if (entry.text) {
+        bits.push(esc(entry.text));
+    }
+
+    return bits.join(" — ") || "(пустая запись)";
+}
+
+/* Проверка logs.json - та же философия, что и у построек: ГМ
+   правит файл руками, опечатки должны находиться сами. Проблемы
+   едут в общий список с постройками (плашка и консоль одни) */
+function validateLogs(data) {
+    if (!Array.isArray(data.logs)) {
+        return [LOGS_URL + ": нет массива logs - журналы не собрать." +
+            " Проверь структуру: { \"logs\": [ ... ] }"];
+    }
+
+    const problems = [];
+    const bySlug = new Map();
+
+    for (const log of data.logs) {
+        if (!log.name) {
+            problems.push("Журнал без имени (name) в " + LOGS_URL +
+                " - карточку не открыть и не сослать");
+            continue;
+        }
+
+        if (log.image !== undefined && typeof log.image !== "string") {
+            problems.push("Журнал \"" + log.name + "\": image - " +
+                JSON.stringify(log.image) +
+                " не строка (жду путь к картинке)");
+        }
+
+        const slug = log.slug || cardSlug(log.name);
+
+        if (slug === "") {
+            problems.push(log.name + ": из имени журнала не выходит" +
+                " адрес карточки - в нём нет ни букв, ни цифр");
+        } else if (bySlug.has(slug)) {
+            problems.push("Журналы \"" + bySlug.get(slug) + "\" и \"" +
+                log.name + "\": адрес #" + LOG_ID_PREFIX + slug +
+                " один - ссылка откроет только первую карточку");
+        } else {
+            bySlug.set(slug, log.name);
+        }
+
+        const entries = log.entries;
+
+        if (!Array.isArray(entries) || entries.length === 0) {
+            problems.push("Журнал \"" + log.name + "\": нет записей" +
+                " (entries) - карточке нечего показать");
+            continue;
+        }
+
+        entries.forEach((entry, i) => {
+            const where = "Журнал \"" + log.name + "\", запись " + (i + 1);
+
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date || "")) {
+                problems.push(where + ": дата " + JSON.stringify(entry.date) +
+                    " не в формате ГГГГ-ММ-ДД (например, 2026-07-27)");
+            }
+
+            if (!entry.author) {
+                problems.push(where + ": нет автора (author)");
+            }
+
+            if (!entry.region && !entry.text) {
+                problems.push(where + ": нет ни региона (region), ни" +
+                    " текста (text) - запись не видна в истории");
+            }
+
+            if (entry.progress !== undefined &&
+                parseProgress(entry.progress) === null) {
+                problems.push(where + ": прогресс " +
+                    JSON.stringify(entry.progress) +
+                    " не похож на \"5/15\" или \"100%\" - полоска не нарисуется");
+            }
+        });
+    }
+
+    return problems;
 }
 
 /* ================================================================
@@ -1252,9 +1711,20 @@ function cardSlug(name) {
         .replace(/^-+|-+$/g, "");
 }
 
-/* Адрес-хэш карточки - её id без префикса */
+/* Адрес-хэш карточки: у постройки - id без префикса "building-",
+ * у журнала - без префикса "log-". Префиксы живут только в id
+ * на странице, в адресе их нет: ссылки у построек и журналов
+ * одинакового вида - "#имя", старые ссылки не ломаются */
 function cardHash(card) {
-    return card.id.slice(CARD_ID_PREFIX.length);
+    if (card.id.startsWith(CARD_ID_PREFIX)) {
+        return card.id.slice(CARD_ID_PREFIX.length);
+    }
+
+    if (card.id.startsWith(LOG_ID_PREFIX)) {
+        return card.id.slice(LOG_ID_PREFIX.length);
+    }
+
+    return card.id;
 }
 
 /* Открытие досье по ссылке: settlement.html#падший-дракон
@@ -1279,10 +1749,17 @@ function openCardFromLocation() {
         return;
     }
 
-    const card = document.getElementById(CARD_ID_PREFIX + slug);
+    /* Адрес одинакового вида у обоих видов карточек ("#имя"),
+       поэтому пробуем оба префикса id: сначала постройку
+       ("building-..."), потом журнал ("log-..."). Последняя
+       попытка - точный id - ловит ссылки, в которых префикс
+       вписали руками */
+    const card = document.getElementById(CARD_ID_PREFIX + slug) ||
+        document.getElementById(LOG_ID_PREFIX + slug) ||
+        document.getElementById(slug);
 
     if (!card) {
-        return; // адрес не про постройку (или опечатка) - просто страница
+        return; // адрес не про карточку (или опечатка) - просто страница
     }
 
     card.open = true;
@@ -1329,13 +1806,27 @@ function syncLocationHash(opening, closing) {
     }
 }
 
-/* Последняя открытая карточка сетки в порядке DOM (порядок DOM -
-   это порядок в buildings.json), не считая перечисленных в
-   exclude. null - открытых не осталось */
+/* Все карточки обеих секций - построек и журналов. FLIP, Esc и
+   адрес страницы обращаются с ними одинаково */
+function allCards() {
+    const cards = Array.from(
+        grid.querySelectorAll("details.card.building")
+    );
+
+    if (logsList) {
+        cards.push(...logsList.querySelectorAll("details.card.log"));
+    }
+
+    return cards;
+}
+
+/* Последняя открытая карточка страницы в порядке DOM (порядок DOM -
+   это порядок в buildings.json и logs.json), не считая перечис-
+   ленных в exclude. null - открытых не осталось */
 function lastOpenedCard(exclude) {
     let last = null;
 
-    for (const card of grid.querySelectorAll("details.card.building")) {
+    for (const card of allCards()) {
         if (card.open && !exclude.includes(card)) {
             last = card;
         }
@@ -1362,12 +1853,89 @@ function bonusText(bonus) {
     return bonus > 0 ? "+" + bonus : String(bonus);
 }
 
+/* Поле-список, которое удобно писать и строкой, и массивом:
+   "extra": "текст" и "extra": ["текст", "текст"] работают
+   одинаково */
+function asList(value) {
+    if (value === undefined || value === null) {
+        return [];
+    }
+
+    return Array.isArray(value) ? value : [value];
+}
+
+/* Русские окончания для счётчиков: 1 запись, 2 записи, 5 записей
+   и 11-14 исключений - та же арифметика, что у problemsWord */
+function pluralWord(count, one, few, many) {
+    const ones = count % 10;
+    const hundreds = count % 100;
+
+    if (ones === 1 && hundreds !== 11) {
+        return one;
+    }
+
+    if (ones >= 2 && ones <= 4 &&
+        hundreds !== 12 && hundreds !== 13 && hundreds !== 14) {
+        return few;
+    }
+
+    return many;
+}
+
+function entriesWord(count) {
+    return pluralWord(count, "запись", "записи", "записей");
+}
+
+function imagesWord(count) {
+    return pluralWord(count, "изображение", "изображения", "изображений");
+}
+
 /* Свободный текст заметок: числа со знаком подсвечиваем золотым,
    как это было в рукописном досье ("...предоставляют +2 временных
    ПЗ"). Сначала экранируем, потом заворачиваем в <b> */
 function boldSigned(text) {
     return esc(text).replace(/([+-]\d+)/g, "<b>$1</b>");
 }
+
+/* ---------- Подстраховка для картинок ---------- */
+
+/* Заглушка для картинки, файл которой не загрузился. Путь в JSON
+ * опечатать легко, а молча пропавшая картинка - самый коварный
+ * вид ошибки: ГМ смотрит на страницу и не понимает, чего не
+ * хватает. Заглушка честно говорит "файла нет", подсказка при
+ * наведении и консоль называют путь.
+ *
+ * Событие error не всплывает, поэтому слушаем его на фазе
+ * ЗАХВАТА на document: так ловятся и картинки, которые ещё
+ * только появятся на странице (их рисует скрипт из JSON) */
+const MISSING_IMAGE_SRC = "data:image/svg+xml," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270">' +
+    '<rect width="480" height="270" fill="rgb(46, 34, 73)"/>' +
+    '<rect x="1" y="1" width="478" height="268" fill="none" stroke="rgb(58, 43, 94)" stroke-width="2"/>' +
+    '<text x="240" y="130" text-anchor="middle" fill="rgb(156, 143, 196)" font-family="sans-serif" font-size="20">Картинка не загрузилась</text>' +
+    '<text x="240" y="158" text-anchor="middle" fill="rgb(156, 143, 196)" font-family="sans-serif" font-size="14">путь - в подсказке и в консоли (F12)</text>' +
+    '</svg>'
+);
+
+document.addEventListener("error", function (event) {
+    const img = event.target;
+
+    if (!(img instanceof HTMLImageElement) || img.dataset.loadFailed) {
+        return;
+    }
+
+    /* Путь читаем ДО подмены: после неё src - уже наша заглушка */
+    const path = img.getAttribute("src") || "";
+
+    img.dataset.loadFailed = "1"; // защита от повторных ошибок
+    img.title = "Файл не найден: " + path;
+    img.src = MISSING_IMAGE_SRC;
+
+    console.warn(
+        "Картинка не загрузилась: " + (path || "(без src)") +
+        " - проверь, что файл загружен в репозиторий и путь в JSON совпадает"
+    );
+}, true);
 
 /* ================================================================
  * ЧАСТЬ 2. АНИМАЦИЯ: "диагональное" раскрытие карточек
@@ -1435,17 +2003,28 @@ function initCardAnimations() {
        слушатель клавиатуры вешаем всегда */
     document.addEventListener("keydown", onDocumentKeydown);
 
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        grid.classList.add("anim");
-        grid.addEventListener("click", onGridClick);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        return;
+    }
+
+    /* Сетка построек и список журналов - одна воронка: клики, Esc
+       и FLIP работают с карточками обоих видов одинаково */
+    for (const container of [grid, logsList]) {
+        if (!container) {
+            continue;
+        }
+
+        container.classList.add("anim");
+        container.addEventListener("click", onCardClick);
     }
 }
 
-function onGridClick(event) {
+function onCardClick(event) {
     const summary = event.target.closest(".building-header");
 
-    /* Клик мимо шапки карточки (например, по улучшению) не трогаем:
-       вложенные details сами умеют сворачиваться */
+    /* Клик мимо шапки карточки (по улучшению, галерее, истории
+       журнала) не трогаем: вложенные details сами умеют
+       сворачиваться */
     if (!summary) {
         return;
     }
@@ -1453,7 +2032,7 @@ function onGridClick(event) {
     /* Отменяем мгновенное нативное переключение - управляем сами */
     event.preventDefault();
 
-    const card = summary.closest("details.card.building");
+    const card = summary.closest("details.card");
     const reveal = card.querySelector(".building-reveal");
 
     /* Смотрим не только на open, но и на фазу анимации: клик по
@@ -1476,9 +2055,7 @@ function runFlip(opening, closing) {
     }
 
     const token = ++runToken;
-    const cards = Array.from(
-        grid.querySelectorAll("details.card.building")
-    );
+    const cards = allCards();
 
     /* Подчищаем "застрявшую" карточку, если она есть: прошлую серию
        прервали до старта перехода высоты ([open] уже стоит, is-open
@@ -1912,9 +2489,7 @@ function onDocumentKeydown(event) {
         return;
     }
 
-    const openCards = Array.from(
-        grid.querySelectorAll("details.card.building[open]")
-    );
+    const openCards = allCards().filter((card) => card.open);
 
     if (openCards.length === 0) {
         releaseFocus();
@@ -1940,7 +2515,9 @@ function onDocumentKeydown(event) {
 function releaseFocus() {
     const focused = document.activeElement;
 
-    if (focused && focused !== document.body && grid.contains(focused)) {
+    if (focused && focused !== document.body &&
+        (grid.contains(focused) ||
+            (logsList && logsList.contains(focused)))) {
         focused.blur();
     }
 }

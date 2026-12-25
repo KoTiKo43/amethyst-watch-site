@@ -73,11 +73,11 @@
           <li data-param="Военное дело">Военное дело <b>+3</b></li>
           <li data-param="Образование" class="is-zero">Образование <b>0</b></li>
           <li data-param="Медицина" class="is-zero">Медицина <b>0</b></li>
-          <li data-param="Здоровье">Здоровье <b>+1</b></li>
+          <li data-param="Здоровье" class="is-zero">Здоровье <b>0</b></li>
           <li data-param="Порядок">Порядок <b>+1</b></li>
           <li data-param="Развитие" class="is-zero">Развитие <b>0</b></li>
           <li data-param="Культура" class="is-zero">Культура <b>0</b></li>
-          <li data-param="Вера">Вера <b>+1</b></li>
+          <li data-param="Вера" class="is-zero">Вера <b>0</b></li>
         </ul>
       </section>
 
@@ -93,8 +93,9 @@
             и resources.json - включи JavaScript, чтобы его увидеть.
           </p>
         </noscript>
-        <!-- Строки обзора строит settlement.js: вердикт "можно строить"
-             или список того, чего не хватает -->
+        <!-- Обзор строит settlement.js: свёрнутый список проектов
+             со счётчиками, внутри - вердикты "можно строить" или
+             список того, чего не хватает -->
         <div id="projects-overview"></div>
       </section>
 
@@ -124,6 +125,23 @@
              этапе 0: details.card.building > summary.building-header
              + .building-reveal > .building-body > .building-dossier -->
         <div class="buildings-grid"></div>
+      </section>
+
+      <section class="camp-logs" id="camp-logs" hidden>
+        <h2>Журналы</h2>
+        <p class="meta-info">
+          Записи, которые ведутся не по постройкам: например, изучение
+          карты региона. Карточки собираются из logs.json.
+        </p>
+        <noscript>
+          <p class="meta-info">
+            Журналы собирает скрипт из файла logs.json — включи
+            JavaScript, чтобы их увидеть.
+          </p>
+        </noscript>
+        <!-- Пока logs.json не загрузился или в нём пусто, секция
+             спрятана целиком (атрибут hidden снимает settlement.js) -->
+        <div class="logs-list"></div>
       </section>
     </main>
 

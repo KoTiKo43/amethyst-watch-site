@@ -146,6 +146,125 @@
             ]
         },
         {
+            "name": "Палатка Элтэя",
+            "status": "built",
+            "image": "img/settlement/tent-eltey/tent.jpg",
+            "imageAlt": "Бежевая палатка, у которой стоит доска с табличкой «Палатка Элтэя»",
+            "referenceImage": {
+                "src": "img/settlement/tent-eltey/listovka.jpg",
+                "alt": "Листовка с перечнем услуг палатки",
+                "caption": "Листовка с услугами"
+            },
+            "description": "Небольшая бежевая палатка, около которой стоит доска с табличкой «Палатка Элтэя». Слева на доске - листовка с услугами, справа - стопка формуляров для заполнения и инструменты для письма, внизу - ящичек для заполненных формуляров. На формулярах вопросы: кто заказывает, что вы заказываете, дополнительно. Если есть вопросы - обращайтесь к Элтэю, когда он в палатке, либо через АПК.",
+            "requirements": {
+                "staff": 5,
+                "other": [
+                    "персонаж Элтей находится на базе Падший Дракон"
+                ]
+            },
+            "params": [
+                {
+                    "name": "Производство",
+                    "bonus": 2
+                },
+                {
+                    "name": "Торговля",
+                    "bonus": 2
+                },
+                {
+                    "name": "Достаток",
+                    "bonus": 2
+                }
+            ],
+            "effects": [
+                {
+                    "caption": "Услуги: наложение инфузий",
+                    "columns": [
+                        "Услуга",
+                        "Цена",
+                        "Условия"
+                    ],
+                    "rows": [
+                        [
+                            "Наложение инфузии на предмет",
+                            "500 золота",
+                            "одна инфузия на предмет; на мифрал - до трёх"
+                        ],
+                        [
+                            "Наложение инфузии со скидкой Волшебной Кузницы Дозора",
+                            "250 золота",
+                            "цена действует в Падшем доме"
+                        ]
+                    ]
+                }
+            ],
+            "notes": [
+                "Деньги уходят на материалы для установки инфузии - в карман изобретателя не попадают.",
+                "Инфузия «Копия Магического» доступна не полностью: за подробностями обращайтесь к Элтэю лично.",
+                "Инфузия «Сокрушитель Устойчивости» требует кристалла энергии."
+            ],
+            "galleries": [
+                {
+                    "title": "Инфузии Элтэя",
+                    "note": "Скриншоты доступных инфузий. Клик по миниатюре открывает оригинал.",
+                    "images": [
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion1.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion2.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion3.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion4.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion5.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion6.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion7.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion8.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion9.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion10.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion11.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion12.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion13.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion14.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion15.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion16.png"
+                        },
+                        {
+                            "src": "img/settlement/tent-eltey/infusions/infusion17.png"
+                        }
+                    ]
+                }
+            ],
+            "upgrades": []
+        },
+        {
             "name": "Палатка Шамана Дикое Сердце",
             "status": "built",
             "image": "img/settlement/shaman-wild-heart.jpg",

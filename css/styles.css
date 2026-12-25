@@ -402,12 +402,15 @@ details.card.building[open] .building-dossier {
     padding: 16px 16px 16px 0;
 }
 
-/* 4.2.3. Плавное раскрытие досье */
+/* 4.2.3. Плавное раскрытие досье (у построек в сетке и у журналов
+   в списке - одни и те же правила: обе секции живут в одной
+   воронке анимации) */
 .building-reveal {
     display: grid;
 }
 
-.buildings-grid.anim .building-reveal {
+.buildings-grid.anim .building-reveal,
+.logs-list.anim .building-reveal {
     grid-template-rows: 0fr;
     /* Сворачиваем быстрее, чем раскрываем: в хвосте анимации
     карточка уже «висит» на высоте сайдбара с баннером, и
@@ -415,7 +418,8 @@ details.card.building[open] .building-dossier {
     transition: grid-template-rows 0.3s ease;
 }
 
-.buildings-grid.anim .building-reveal.is-open {
+.buildings-grid.anim .building-reveal.is-open,
+.logs-list.anim .building-reveal.is-open {
     grid-template-rows: 1fr;
     transition-duration: 0.45s;
 }
@@ -588,11 +592,19 @@ details.card.building[open].is-closing {
     color: var(--gold);
 }
 
-/* 4.6.2. Дополнения к досье: свободный текст из комментариев
+/* 4.6.2. Примечания к досье: свободный текст из комментариев
    к топику постройки; числа со знаком - золотым */
 .building-notes {
     margin: 8px 0 0;
     padding-left: 20px;
+}
+
+.building-notes li {
+    margin-bottom: 4px;
+}
+
+.building-notes li::marker {
+    color: var(--gold);
 }
 
 .building-notes b {
@@ -830,6 +842,248 @@ details.card.building[hidden] {
     font-size: 0.9rem;
 }
 
+/* 4.14. Плановые параметры. У проектов бонусы ещё не работают:
+   числа не золотые, а приглушённые, рамка плиток пунктиром -
+   «как только построят, станет как у всех». Тот же смысл у
+   тегов на шапке карточки проекта */
+details.card.building[data-status="project"] .building-tag {
+    border-style: dashed;
+}
+
+details.card.building[data-status="project"] .building-tag b {
+    color: var(--text-muted);
+}
+
+.building-bonuses.is-planned li {
+    border-style: dashed;
+}
+
+.building-bonuses.is-planned b {
+    color: var(--text-muted);
+}
+
+/* 4.15. Обзор проектов - свёрнутый список. Плитки нужны по делу
+   («что строим дальше?»), а отталкивать постройки вниз им
+   незачем: счётчики видны в заголовке даже свёрнутым */
+.projects-fold {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background-color: var(--bg-card);
+    padding: 12px 16px;
+}
+
+.projects-fold summary {
+    cursor: pointer;
+    color: var(--gold);
+    font-weight: bold;
+}
+
+.projects-fold summary::marker {
+    color: var(--gold);
+}
+
+.projects-fold-body {
+    padding-top: 10px;
+}
+
+/* 4.16. Вторая картинка шапки - справочная (листовка, свиток).
+   Видна только в раскрытой карточке, под баннером: шапка
+   открытой карточки - это сайдбар, справка встаёт под основной
+   картинкой. Свёрнутый фронт карточки остаётся чистым */
+.building-reference,
+.reference-caption {
+    display: none;
+}
+
+details.card.building[open] .building-reference {
+    display: block;
+    margin: 0 0 4px;
+}
+
+details.card.building[open] .reference-caption {
+    display: block;
+    margin: 0 0 12px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+/* 4.17. Галереи скриншотов в досье постройки */
+.gallery {
+    margin-top: 12px;
+    padding: 8px 12px;
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.gallery summary {
+    cursor: pointer;
+    color: var(--gold);
+    font-weight: bold;
+}
+
+.gallery-count {
+    color: var(--text-muted);
+    font-weight: normal;
+    font-size: 0.85em;
+}
+
+.gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+}
+
+/* Миниатюры обрезаем по высоте, поэтому загрузка картинок не
+   меняет раскладку - это важно для анимации раскрытия */
+.gallery-item {
+    display: block;
+}
+
+.gallery-item img {
+    width: 100%;
+    height: 100px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    transition: border-color 0.2s, transform 0.2s;
+}
+
+.gallery-item:hover img {
+    border-color: var(--gold);
+    transform: translateY(-2px);
+}
+
+.gallery-caption {
+    display: block;
+    margin-top: 3px;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+/* 4.18. Журналы (logs.json): карточки в своей секции, стопкой.
+   Разметка повторяет карточку постройки - та же воронка кликов,
+   Esc, FLIP и адресов, - но журнал не переезжает на всю строку
+   сетки: он и так один на всю ширину секции */
+.camp-logs {
+    margin-top: 16px;
+}
+
+.logs-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+details.card.log {
+    padding: 0;
+    margin-bottom: 0;
+    overflow: hidden;
+}
+
+details.card.log[open]:hover {
+    transform: none;
+}
+
+/* Баннер журнала - карта региона или другая обложка топика.
+   Свёрнутый фронт режет её до 16/10, как у построек; раскрытый
+   журнал показывает карту целиком и крупно - весь смысл топика
+   «изучение карты» в ней */
+details.card.log[open] > .log-header {
+    padding: 16px;
+}
+
+details.card.log[open] .building-banner {
+    height: auto;
+    aspect-ratio: auto;
+    margin: 0 0 12px;
+}
+
+.logs-list details[open] .building-header::after {
+    transform: rotate(90deg);
+}
+
+details.card.log .building-dossier {
+    padding: 0 16px 16px;
+}
+
+.log-badge {
+    border-color: var(--amethyst);
+    color: var(--amethyst-glow);
+    background-color: color-mix(in srgb, var(--amethyst) 15%, transparent);
+}
+
+/* Таблица текущего статуса: регион и автор - обычным цветом,
+   золотым - только прогресс (в bonus-table все ячейки золотые,
+   поэтому перебиваем с большей специфичностью) */
+.bonus-table.log-table td {
+    color: var(--text);
+}
+
+.bonus-table.log-table td b {
+    color: var(--gold);
+}
+
+/* Полоска прогресса «5/15» */
+.log-progress {
+    display: inline-block;
+    vertical-align: middle;
+    width: 72px;
+    height: 8px;
+    margin-right: 8px;
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    background-color: var(--bg-elevated);
+    overflow: hidden;
+}
+
+.log-progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: 100vh;
+    background: linear-gradient(90deg, var(--amethyst), var(--amethyst-glow));
+}
+
+/* История журнала - вложенный свёрнутый список */
+.log-history {
+    margin-top: 12px;
+}
+
+.log-history summary {
+    cursor: pointer;
+    color: var(--gold);
+    font-weight: bold;
+}
+
+.log-entries {
+    margin: 8px 0 0;
+    padding-left: 20px;
+    font-size: 0.9rem;
+}
+
+.log-entries li {
+    margin-bottom: 4px;
+}
+
+.log-entries li::marker {
+    color: var(--amethyst);
+}
+
+.log-entries .log-date {
+    color: var(--gold);
+}
+
+.log-entries .log-author {
+    color: var(--text-muted);
+}
+
+.log-entries b {
+    color: var(--gold);
+}
+
 
 /* ================================================================
    5. ТАБЛИЦЫ
@@ -1023,7 +1277,16 @@ figure.settlement img {
         transition: none;
     }
 
-    .buildings-grid.anim .building-reveal {
+    .gallery-item img {
+        transition: none;
+    }
+
+    .gallery-item:hover img {
+        transform: none;
+    }
+
+    .buildings-grid.anim .building-reveal,
+    .logs-list.anim .building-reveal {
         transition: none;
     }
 
