@@ -3,7 +3,7 @@
         {
             "name": "Бар Тёплого ветра",
             "status": "built",
-            "image": "img/build-tavern.jpg",
+            "image": "img/settlement/build-tavern.jpg",
             "imageAlt": "Фея-барменша Веспера из бара Тёплого ветра",
             "description": "Тёплое место для отдыха. Мисс Веспера рада услужить каждому гостю.",
             "cost": { "materials": 1000, "gold": 1000 },
@@ -35,7 +35,7 @@
         {
             "name": "Система укреплений",
             "status": "built",
-            "image": "img/build-fort_system.jpg",
+            "image": "img/settlement/build-fort_system.jpg",
             "imageAlt": "Оооо моя оборонааа",
             "description": "Всё, что было и будет построено для обороны Падшего дома.",
             "cost": { "materials": 1000, "gold": 1000 },
@@ -78,7 +78,7 @@
         {
             "name": "Госпиталь Святой Артелайи",
             "status": "built",
-            "image": "img/hospital.jpg",
+            "image": "img/settlement/hospital.jpg",
             "description": "Лазарет аванпоста: лечение травм и поддержка здоровья жителей.",
             "cost": { "materials": 1800, "gold": 1500 },
             "requirements": {
@@ -148,7 +148,7 @@
         {
             "name": "Палатка Шамана Дикое Сердце",
             "status": "built",
-            "image": "img/shaman-wild-heart.jpg",
+            "image": "img/settlement/shaman-wild-heart.jpg",
             "cost": { "materials": 1000, "gold": 200 },
             "requirements": {
                 "staff": 5,
@@ -182,7 +182,7 @@
         {
             "name": "Шатёр мага Люка",
             "status": "built",
-            "image": "img/lukes-tent.jpg",
+            "image": "img/settlement/lukes-tent.jpg",
             "description": "Дом и мастерская Люциуса эр'Вальдера на базе Падший Дракон.",
             "cost": { "materials": 1000, "gold": 200 },
             "requirements": {
@@ -235,7 +235,7 @@
         {
             "name": "Конюшни",
             "status": "project",
-            "image": "img/stables.jpg",
+            "image": "img/settlement/stables.jpg",
             "cost": { "materials": 8000, "gold": 8000, "merit": 20000 },
             "requirements": { "staff": 50 },
             "params": [
@@ -259,7 +259,7 @@
         {
             "name": "Центр Подготовки Нейтрализации Природных Катастроф (ЦПНПК)",
             "status": "project",
-            "image": "img/ERPC.jpg",
+            "image": "img/settlement/ERPC.jpg",
             "cost": { "materials": 30000, "gold": 30000 },
             "requirements": {
                 "staff": 100,
@@ -309,7 +309,7 @@
         {
             "name": "Падший дракон",
             "status": "built",
-            "image": "img/INV_Bastion.jpg",
+            "image": "img/settlement/INV_Bastion.jpg",
             "imageAlt": "Падший дракон",
             "description": "Падший Дракон",
             "cost": { "materials": 1000, "gold": 0 },
