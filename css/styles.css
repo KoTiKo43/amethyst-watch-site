@@ -761,6 +761,18 @@ details.card.building[hidden] {
     display: none;
 }
 
+/* 4.13. Плашка об опечатках в buildings.json. Видна только когда
+   проверка данных что-то нашла - обычно её нет вовсе */
+.data-problems {
+    margin: 12px 0;
+    padding: 10px 14px;
+    border: 1px solid var(--danger);
+    border-left-width: 3px;
+    border-radius: 0 8px 8px 0;
+    background-color: color-mix(in srgb, var(--danger) 10%, transparent);
+    font-size: 0.9rem;
+}
+
 
 /* ================================================================
    5. ТАБЛИЦЫ

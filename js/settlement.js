@@ -109,7 +109,7 @@ function showLoadError(error) {
 }
 
 /* ================================================================
- * ПРОВЕРКА ДАННЫХ: отчёт об опечатках в buildings.json
+ * ПРОВЕРКА ДАННЫХ: отчёт ГМу об опечатках в buildings.json
  * ================================================================ */
 
 /* Проверка файла целиком. Возвращает массив строк-проблем:
@@ -131,6 +131,7 @@ function validateCampData(data) {
 function validateBuildings(buildings) {
     const problems = [];
     const byName = new Map(); // имя -> постройка
+    const bySlug = new Map(); // слаг ссылки -> имя постройки
 
     /* ---------- Проход 1: формат полей ---------- */
     for (const b of buildings) {
@@ -145,6 +146,23 @@ function validateBuildings(buildings) {
                 " вклад одного из дублей потеряется в подсчётах");
         }
         byName.set(b.name, b);
+
+        /* Слаг - адрес карточки в ссылке (раздел "ССЫЛКИ НА
+           ПОСТРОЙКИ" ниже). Имена, отличающиеся только регистром
+           или знаками ("Таверна" и "таверна!"), дают один адрес:
+           ссылка открывала бы только первую карточку */
+        const slug = cardSlug(b.name);
+
+        if (slug === "") {
+            problems.push(b.name + ": из имени не выходит адрес" +
+                " карточки - в нём нет ни букв, ни цифр");
+        } else if (bySlug.has(slug)) {
+            problems.push("\"" + bySlug.get(slug) + "\" и \"" + b.name +
+                "\": имена разные, а адрес #" + slug + " один - ссылка" +
+                " откроет только первую из карточек");
+        } else {
+            bySlug.set(slug, b.name);
+        }
 
         if (!KNOWN_STATUSES.has(b.status)) {
             problems.push(b.name + ": неизвестный статус " +
@@ -252,10 +270,38 @@ function checkRequirements(owner, requirements, byName, problems) {
     }
 }
 
-/* Печать отчёта. Пустой список тоже печатаем - короткой строкой:
-   иначе "проверка не нашла проблем" не отличить от "проверка
-   вообще не запускалась" */
+/* Русские окончания для счётчика: 1 проблема, 2 проблемы,
+   5 проблем (числа 11-14 - всегда "проблем") */
+function problemsWord(count) {
+    const ones = count % 10;
+    const hundreds = count % 100;
+
+    if (ones === 1 && hundreds !== 11) {
+        return "проблема";
+    }
+    if (ones >= 2 && ones <= 4 &&
+        hundreds !== 12 && hundreds !== 13 && hundreds !== 14) {
+        return "проблемы";
+    }
+    return "проблем";
+}
+
+/* Печать отчёта: короткая строка в консоль, если всё чисто, и
+   развёрнутый список, если нет. Плюс плашка на самой странице:
+   консоль открывают, только когда уже ищут проблему, а плашка
+   сама скажет ГМу, что пора. Появляется только при непустом
+   списке - чистый файл её никогда не покажет */
 function reportDataProblems(problems) {
+    const banner = document.getElementById("data-problems");
+
+    if (banner && problems.length > 0) {
+        banner.hidden = false;
+        banner.textContent =
+            "В данных поселения " + problems.length + " " +
+            problemsWord(problems.length) +
+            " - в консоли браузера (F12) есть список.";
+    }
+
     if (problems.length === 0) {
         console.info("buildings.json: проверка прошла, ошибок нет");
         return;
@@ -290,6 +336,7 @@ function renderCamp(data) {
     renderProjectsOverview();  /* обзор проектов */
     initBuildingsFilter();     /* фильтры карточек */
 
+    openCardFromLocation();    /* досье по ссылке #имя-постройки */
     initCardAnimations();
 }
 
@@ -301,7 +348,7 @@ function renderBuildingCard(b) {
     const affordable = b.status === "project" && checkProject(b).ok ? " is-affordable" : "";
 
     return `
-<details class="card building${affordable}" data-status="${esc(b.status)}">
+<details class="card building${affordable}" id="${CARD_ID_PREFIX}${cardSlug(b.name)}" data-status="${esc(b.status)}">
   <summary class="building-header">
     ${b.image ? '<img class="building-banner" src="' + esc(b.image) + '" alt="' + esc(b.imageAlt || "") + '" />' : ""}
     <h3 class="building-name">${esc(b.name)}</h3>
@@ -965,6 +1012,122 @@ function applyBuildingsFilter(filter) {
     }
 }
 
+/* ================================================================
+ * ССЫЛКИ НА ПОСТРОЙКИ (досье по ссылке из чата)
+ * ================================================================ */
+
+/* Префикс id карточки в разметке. Сам адрес - без префикса:
+   "#падший-дракон", а id элемента - "building-падший-дракон".
+   Префикс страхует от совпадения с id других блоков страницы */
+const CARD_ID_PREFIX = "building-";
+
+/* Какая открытая карточка сейчас названа в адресе страницы.
+   null - адрес про постройки ничего не говорит */
+let hashCard = null;
+
+/* Слаг имени: "Падший дракон" -> "падший-дракон". Всё, кроме букв
+   (латиница и кириллица) и цифр, превращается в дефисы, дефисы по
+   краям срезаются. Одно правило кормит и id карточки, и адрес, и
+   валидатор - они не могут разойтись */
+function cardSlug(name) {
+    return String(name)
+        .toLowerCase()
+        .replace(/[^a-zа-яё0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+}
+
+/* Адрес-хэш карточки - её id без префикса */
+function cardHash(card) {
+    return card.id.slice(CARD_ID_PREFIX.length);
+}
+
+/* Открытие досье по ссылке: settlement.html#падший-дракон
+   показывает страницу сразу с раскрытой карточкой.
+
+   Открытие идёт БЕЗ анимации: open и is-open ставятся в одном
+   синхронном куске кода до первой отрисовки - браузер не успевает
+   нарисовать свёрнутое состояние, и переход 0fr -> 1fr просто не
+   запускается. Карточка появляется уже раскрытой; лететь ей на
+   пустой странице не к чему.
+
+   Кириллицу браузер держит в адресе в перекодированном виде
+   (%D0%BF...), поэтому decodeURIComponent. Битая последователь-
+   ность процентов кидает ошибку - ловим: адрес не обязан быть
+   корректным, страница должна просто открыться */
+function openCardFromLocation() {
+    let slug = "";
+
+    try {
+        slug = decodeURIComponent(location.hash.slice(1));
+    } catch (error) {
+        return;
+    }
+
+    const card = document.getElementById(CARD_ID_PREFIX + slug);
+
+    if (!card) {
+        return; // адрес не про постройку (или опечатка) - просто страница
+    }
+
+    card.open = true;
+    card.querySelector(".building-reveal").classList.add("is-open");
+
+    /* Адрес уже называет эту карточку - дальнейшие клики должны
+       продолжать историю адреса с неё */
+    hashCard = card;
+
+    card.querySelector(".building-header").scrollIntoView({
+        behavior: "auto",
+        block: "start",
+    });
+}
+
+/* Обновление адреса после открытия/закрытия. Правило одно:
+ * адрес называет ровно одну открытую карточку - последнюю, что
+ * открыли, - либо пуст, если открытых не осталось.
+ *   - открыли карточку - она становится карточкой адреса;
+ *   - закрыли НЕ её - адрес не трогаем (названная всё ещё открыта);
+ *   - закрыли её - адрес переходит к последней оставшейся открытой
+ *     карточке или чистится.
+ *
+ * history.replaceState меняет адрес БЕЗ записи в историю (пишет как раз pushState). 
+ * Открытия не должны засорять кнопку "назад": она обязана листать страницы сайта, а не карточки.
+ *
+ * Вызывается из runFlip - через него проходят клики, Esc и
+ * Shift+Esc, то есть все способы открыть и закрыть карточку */
+function syncLocationHash(opening, closing) {
+    if (opening.length > 0) {
+        hashCard = opening[0];
+    } else if (closing.includes(hashCard)) {
+        hashCard = lastOpenedCard(closing);
+    } else {
+        return;
+    }
+
+    if (hashCard !== null) {
+        history.replaceState(null, "", "#" + cardHash(hashCard));
+    } else {
+        history.replaceState(
+            null, "", location.pathname + location.search
+        );
+    }
+}
+
+/* Последняя открытая карточка сетки в порядке DOM (порядок DOM -
+   это порядок в buildings.json), не считая перечисленных в
+   exclude. null - открытых не осталось */
+function lastOpenedCard(exclude) {
+    let last = null;
+
+    for (const card of grid.querySelectorAll("details.card.building")) {
+        if (card.open && !exclude.includes(card)) {
+            last = card;
+        }
+    }
+
+    return last;
+}
+
 /* ---------- Мелкие помощники шаблонов ---------- */
 
 /* Данные приходят из JSON-файла, который ГМ правит руками. Любой
@@ -1118,6 +1281,10 @@ function runFlip(opening, closing) {
             card.style.transform = "";
         }
     }
+
+    /* Адрес страницы вслед за карточками: открытие и закрытие
+       меняет ссылку - см. раздел "ССЫЛКИ НА ПОСТРОЙКИ" */
+    syncLocationHash(opening, closing);
 
     /* ---------- FIRST: видимые прямоугольники "до" ---------- */
     const before = new Map(
