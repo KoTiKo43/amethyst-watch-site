@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Аметистовый дозор — Поселение</title>
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/layout.css" />
+    <link rel="stylesheet" href="css/components.css" />
+    <link rel="stylesheet" href="css/settlement.css" />
+    <script src="js/settlement.js" defer></script>
+  </head>
+
+  <body>
+    <header class="site-header">
+      <a href="index.html" class="logo">Аметистовый дозор</a>
+    </header>
+    <nav class="main-nav">
+      <a href="index.html">Главная</a>
+      <span class="main-nav__current" aria-current="page">Поселение</span>
+      <a href="characters.html">Дозорные</a>
+      <a href="chronicle.html">Хроника</a>
+      <a href="lore.html">Лор</a>
+      <a href="join.html">Вступление</a>
+    </nav>
+
+    <main>
+      <section class="intro">
+        <h1>Аванпост «Падший дом»</h1>
+        <figure class="settlement">
+          <img
+            src="img/settlement.jpg"
+            class="blurred-border-amethyst"
+            alt="Аванпост «Падший дом»: бывший летающий корабль, защищённый стеной и облагороженный дозорными"
+          />
+          <figcaption>Падший дом — вид сверху, со стороны ворот</figcaption>
+        </figure>
+      </section>
+
+      <section class="camp-params">
+        <h2>Ресурсы лагеря</h2>
+        <p class="meta-info">
+          Склад аванпоста. Запасы обновляет ГМ.
+        </p>
+        <!-- Запасные числа — для посетителей без JavaScript; скрипт
+             заменяет их значениями из data/resources.json -->
+        <p class="camp-params__resources">
+          <span class="resource-chip" data-resource="materials">материалы: <b>4500</b></span>
+          <span class="resource-chip" data-resource="gold">золото: <b>2000</b></span>
+          <span class="resource-chip" data-resource="merit">заслуги: <b>0</b></span>
+          <span class="resource-chip resource-chip--date" hidden>запасы на <b></b></span>
+        </p>
+
+        <h2>Сводка по постройкам</h2>
+        <details class="camp-params__fold">
+          <summary>Показать / скрыть</summary>
+          <!-- Таблицу строит settlement.js из data/buildings.json:
+               колонки - построенные здания, строки - параметры,
+               "Итого" - сумма по строке -->
+          <div id="camp-summary"></div>
+        </details>
+
+        <h2>Параметры лагеря</h2>
+        <p class="meta-info">
+          Текущие значения — сумма вкладов всех построенных сооружений.
+        </p>
+        <!-- Значения пересчитывает settlement.js из зданий и их
+             ПОСТРОЕННЫХ улучшений. Запасные числа ниже -
+             для посетителей без JavaScript, их приходится обновлять
+             руками. data-param - ключ, по которому скрипт находит строку -->
+        <ul class="bonuses-list bonuses-list--camp">
+          <li data-param="Производство">Производство <b>+3</b></li>
+          <li data-param="Торговля">Торговля <b>+2</b></li>
+          <li data-param="Достаток">Достаток <b>+2</b></li>
+          <li data-param="Отдых">Отдых <b>+3</b></li>
+          <li data-param="Военное дело">Военное дело <b>+3</b></li>
+          <li data-param="Образование" class="is-zero">Образование <b>0</b></li>
+          <li data-param="Медицина" class="is-zero">Медицина <b>0</b></li>
+          <li data-param="Здоровье">Здоровье <b>+1</b></li>
+          <li data-param="Порядок">Порядок <b>+1</b></li>
+          <li data-param="Развитие" class="is-zero">Развитие <b>0</b></li>
+          <li data-param="Культура" class="is-zero">Культура <b>0</b></li>
+          <li data-param="Вера">Вера <b>+1</b></li>
+        </ul>
+      </section>
+
+      <section class="camp-projects">
+        <h2>Что можно построить и улучшить</h2>
+        <p class="meta-info">
+          Все проекты поселения с проверкой: нужные постройки возведены,
+          хватает ли материалов и золота.
+        </p>
+        <noscript>
+          <p class="meta-info">
+            Обзор проектов собирает скрипт из data/buildings.json
+            и data/resources.json - включи JavaScript, чтобы его увидеть.
+          </p>
+        </noscript>
+        <!-- Обзор строит settlement.js: свёрнутый список проектов
+             со счётчиками, внутри - вердикты "можно строить" или
+             список того, чего не хватает -->
+        <div id="projects-overview"></div>
+      </section>
+
+      <section class="buildings" aria-labelledby="buildings-heading">
+        <h2 id="buildings-heading">Постройки</h2>
+        <p class="meta-info">
+          Нажми на карточку, чтобы раскрыть полное досье постройки.
+          <!-- Сюда выведет счётчик (settlement.js) -->
+          <span id="buildings-counter"></span>
+        </p>
+        <noscript>
+          <p class="meta-info">
+            Карточки построек собирает скрипт из файла data/buildings.json —
+            включи JavaScript, чтобы их увидеть.
+          </p>
+        </noscript>
+        <!-- Плашка об опечатках в data/buildings.json. Появляется, только
+             когда проверка что-то нашла; без JavaScript не видна -->
+        <div id="data-problems" class="data-problems" hidden></div>
+        <!-- Фильтры карточек. Активная кнопка подсвечена -->
+        <div class="buildings-filter" role="group" aria-label="Фильтр построек">
+          <button type="button" class="buildings-filter__btn is-active" data-filter="all" aria-pressed="true">Все</button>
+          <button type="button" class="buildings-filter__btn" data-filter="built" aria-pressed="false">Построено</button>
+          <button type="button" class="buildings-filter__btn" data-filter="project" aria-pressed="false">Проекты</button>
+        </div>
+        <!-- Карточки генерирует settlement.js. Разметка одной карточки:
+             details.card.building-card > summary.card__header
+             + .card__reveal > .card__body > .card__dossier.
+             Журналы устроены так же: details.card.log-card -->
+        <div class="buildings-grid"></div>
+      </section>
+
+      <section class="camp-logs" id="camp-logs" hidden>
+        <h2>Журналы</h2>
+        <p class="meta-info">
+          Записи, которые ведутся не по постройкам: например, изучение
+          карты региона.
+        </p>
+        <noscript>
+          <p class="meta-info">
+            Журналы собирает скрипт из файла data/logs.json — включи
+            JavaScript, чтобы их увидеть.
+          </p>
+        </noscript>
+        <!-- Пока data/logs.json не загрузился или в нём пусто, секция
+             спрятана целиком (атрибут hidden снимает settlement.js) -->
+        <div class="camp-logs__list"></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p class="meta-info">
+        Сайт по Аметистовому дозору - кампейну Сказочника. Проводится по ролевой
+        системе D&D 5e
+      </p>
+    </footer>
+  </body>
+</html>

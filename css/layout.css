@@ -1,0 +1,87 @@
+/* ================================================================
+   layout.css - КАРКАС СТРАНИЦЫ
+   Подключается второй на каждой странице.
+
+   Шапка сайта с логотипом, главное меню, колонка основного
+   контента (main), вводный блок и футер. Содержимое страниц
+   сюда не входит - только "рама", одинаковая для всех вкладок.
+   ================================================================ */
+
+/* ---------- Основная колонка контента ---------- */
+main {
+    max-width: 1024px;
+    margin: 0 auto;
+    padding: 24px 16px;
+}
+
+
+/* ---------- Шапка ---------- */
+.site-header {
+    display: flex;
+    justify-content: center;
+    padding: 18px 16px 10px;
+}
+
+/* Лого Аметистовый дозор */
+.logo {
+    font-family: Georgia, 'Times New Roman', Times, serif;
+    font-size: 22px;
+    font-weight: bold;
+    letter-spacing: 0.5px;
+    color: var(--amethyst-glow);
+    text-decoration: none;
+}
+
+
+/* ---------- Главное меню ---------- */
+.main-nav {
+    display: flex;
+    justify-content: center;
+    gap: 10px 24px;
+}
+
+/* Текущая страница меню (не ссылка - просто выделение) */
+.main-nav .main-nav__current {
+    font-weight: bold;
+    color: var(--gold);
+}
+
+.main-nav a {
+    color: var(--amethyst);
+    text-decoration: none;
+}
+
+.main-nav a:hover {
+    color: var(--amethyst-glow)
+}
+
+
+/* ---------- Вводный блок страницы ---------- */
+.intro {
+    max-width: 720px;
+    margin: 0 auto 28px;
+    text-align: center;
+}
+
+
+/* ---------- Футер ---------- */
+.site-footer {
+    margin-top: 32px;
+    padding: 16px;
+    border-top: 1px solid var(--border);
+    text-align: center;
+}
+
+
+/* ---------- Адаптивность этого файла ---------- */
+@media (max-width: 720px) {
+    .site-header {
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .main-nav {
+        flex-wrap: wrap;
+        row-gap: 10px;
+    }
+}
