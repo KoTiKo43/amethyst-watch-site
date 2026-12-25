@@ -638,6 +638,10 @@ details.card.building[open].is-closing {
     border-color: var(--text-muted);
 }
 
+.card.building.is-affordable {
+    border-color: var(--success);
+}
+
 /* 4.9. Кнопки */
 .btn {
     display: inline-block;
@@ -652,6 +656,109 @@ details.card.building[open].is-closing {
 .btn:hover {
     background-color: var(--amethyst);
     color: var(--bg-dark);
+}
+
+/* 4.10. Ресурсы лагеря */
+.camp-resources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.resource-chip {
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    padding: 4px 14px;
+}
+
+.resource-chip b {
+    color: var(--gold);
+}
+
+/* 4.11. Обзор "Что можно построить и улучшить" */
+.projects-overview {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.project-row {
+    border-left: 3px solid var(--border);
+    border-radius: 0 8px 8px 0;
+    padding: 8px 14px;
+    background-color: var(--bg-elevated);
+}
+
+.project-row.is-ok {
+    border-left-color: var(--success);
+}
+
+.project-row.is-blocked {
+    border-left-color: var(--danger);
+}
+
+.project-name {
+    margin: 0;
+    font-weight: bold;
+}
+
+.project-owner {
+    color: var(--text-muted);
+    font-weight: normal;
+}
+
+.project-verdict {
+    margin: 4px 0 0;
+}
+
+.is-ok .project-verdict,
+.project-verdict.ok {
+    color: var(--success);
+}
+
+.is-blocked .project-verdict,
+.project-verdict.blocked {
+    color: var(--danger);
+}
+
+.projects-ready {
+    color: var(--success);
+}
+
+/* 4.12. Фильтры карточек */
+.buildings-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0;
+}
+
+.filter-btn {
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    padding: 4px 16px;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 0.25s, color 0.25s;
+}
+
+.filter-btn:hover {
+    border-color: var(--amethyst-glow);
+}
+
+.filter-btn.is-active {
+    border-color: var(--amethyst-glow);
+    color: var(--amethyst-glow);
+}
+
+/* Скрытие карточек фильтром */
+details.card.building[hidden] {
+    display: none;
 }
 
 

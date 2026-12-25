@@ -35,6 +35,18 @@
       </section>
 
       <section class="camp-params">
+        <h2>Ресурсы лагеря</h2>
+        <p class="meta-info">
+          Склад аванпоста. Запасы обновляет ГМ.
+        </p>
+        <!-- Запасные числа — для посетителей без JavaScript; скрипт
+             заменяет их значениями из resources.json -->
+        <p class="camp-resources">
+          <span class="resource-chip" data-resource="materials">материалы: <b>4500</b></span>
+          <span class="resource-chip" data-resource="gold">золото: <b>2000</b></span>
+          <span class="resource-chip resource-date" hidden>запасы на <b></b></span>
+        </p>
+
         <h2>Сводка по постройкам</h2>
         <details class="camp-buildings-params">
           <summary>Показать / скрыть</summary>
@@ -68,6 +80,23 @@
         </ul>
       </section>
 
+      <section class="camp-projects">
+        <h2>Что можно построить и улучшить</h2>
+        <p class="meta-info">
+          Все проекты поселения с проверкой: нужные постройки возведены,
+          хватает ли материалов и золота.
+        </p>
+        <noscript>
+          <p class="meta-info">
+            Обзор проектов собирает скрипт из buildings.json
+            и resources.json - включи JavaScript, чтобы его увидеть.
+          </p>
+        </noscript>
+        <!-- Строки обзора строит settlement.js: вердикт "можно строить"
+             или список того, чего не хватает -->
+        <div id="projects-overview"></div>
+      </section>
+
       <section class="buildings" aria-labelledby="buildings-heading">
         <h2 id="buildings-heading">Постройки</h2>
         <p class="meta-info">
@@ -81,6 +110,12 @@
             включи JavaScript, чтобы их увидеть.
           </p>
         </noscript>
+        <!-- Фильтры карточек. Активная кнопка подсвечена -->
+        <div class="buildings-filter" role="group" aria-label="Фильтр построек">
+          <button type="button" class="filter-btn is-active" data-filter="all" aria-pressed="true">Все</button>
+          <button type="button" class="filter-btn" data-filter="built" aria-pressed="false">Построено</button>
+          <button type="button" class="filter-btn" data-filter="project" aria-pressed="false">Проекты</button>
+        </div>
         <!-- Карточки генерирует settlement.js. Разметка
              одной карточки - та же, что была написана руками на
              этапе 0: details.card.building > summary.building-header

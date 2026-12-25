@@ -2,26 +2,30 @@
 
 /* settlement.js - страница "Поселение". Две независимые части.
  *
- * ЧАСТЬ 1. ДАННЫЕ (этап 1 дорожной карты: "данные отдельно от вёрстки").
- * Карточки построек, "Параметры лагеря" и сводка собираются из
- * buildings.json. Новое здание - один блок в JSON, HTML не трогаем.
+ * ЧАСТЬ 1. ДАННЫЕ. Карточки построек, "Параметры
+ * лагеря" и сводка собираются из buildings.json; ресурсы склада -
+ * из resources.json (его ГМ правит одной строкой после сессии);
+ * обзор "Что можно построить и улучшить" и фильтры карточек -
+ * тоже из данных. Новое здание - один блок в JSON, HTML не трогаем.
  * Черновики (status: "draft") на страницу не попадают - это образцы
  * для копирования. Без JavaScript секции остаются каркасами: список
- * параметров показывает запасные числа из HTML (см. комментарий
- * в settlement.html), а сетка карточек - пустой.
+ * параметров и ресурсы показывают запасные числа из HTML (см.
+ * комментарий в settlement.html), а сетка карточек - пустой.
  *
  * ЧАСТЬ 2. АНИМАЦИЯ (этап 0 + полировка). Плавное "диагональное"
  * раскрытие карточек построек - см. большой комментарий перед
  * runFlip. Вешается на сетку уже ПОСЛЕ того, как карточки
- * сгенерированы из данных.
- *
- * МИНИ-ЗАДАНИЕ №4 - в самом низу файла. */
+ * сгенерированы из данных. */
 
 /* ================================================================
  * ЧАСТЬ 1. ДАННЫЕ: buildings.json -> карточки и сводки
  * ================================================================ */
 
 const BUILDINGS_URL = "buildings.json";
+
+/* склад аванпоста. Отдельный маленький файл, чтобы ГМ
+   мог обновлять запасы, не открывая большой buildings.json */
+const RESOURCES_URL = "resources.json";
 
 /* Подписи статусов для бейджа карточки. built/project кроме подписи
    ещё и красят бейдж (CSS по data-status) */
@@ -34,6 +38,11 @@ const summarySlot = document.getElementById("camp-summary");
 /* Все загруженные здания (включая черновики). Пригодится
    мини-заданию №4 - счётчику построек */
 let allBuildings = [];
+
+/* Ресурсы склада из resources.json: null - файл не загрузился.
+   Тогда страница работает, но проверка "хватает ли материалов"
+   в обзоре проектов пропускается (запасы неизвестны) */
+let campResources = null;
 
 /* Загрузка данных. Скрипт подключён с defer, так что DOM уже готов.
  * async/await - как в Хронике (ЛР5); ошибки ловим одним try/catch */
@@ -49,7 +58,27 @@ async function loadCampData() {
             throw new Error("HTTP " + response.status);
         }
 
-        renderCamp(await response.json());
+        const data = await response.json();
+
+        /* Ресурсы не критичны для страницы: не загрузились -
+           предупреждение в консоль, карточки строятся как обычно */
+        try {
+            const res = await fetch(RESOURCES_URL);
+
+            if (!res.ok) {
+                throw new Error("HTTP " + res.status);
+            }
+
+            campResources = await res.json();
+        } catch (error) {
+            console.warn(
+                "Не удалось загрузить " + RESOURCES_URL +
+                " - проверка запасов в обзоре проектов отключена",
+                error
+            );
+        }
+
+        renderCamp(data);
     } catch (error) {
         showLoadError(error);
     }
@@ -74,13 +103,18 @@ function showLoadError(error) {
 function renderCamp(data) {
     allBuildings = Array.isArray(data.buildings) ? data.buildings : [];
 
-    grid.innerHTML = allBuildings.map(renderBuildingCard).join("");
+    grid.innerHTML = allBuildings
+        .filter((b) => b.status !== "draft")
+        .map(renderBuildingCard).join("");
 
     const byParam = sumParams(allBuildings);
 
     updateCampParams(byParam);
     updateBuildingsCounter();
     renderCampSummary(allBuildings, byParam);
+    updateCampResources();     /* ресурсы склада */
+    renderProjectsOverview();  /* обзор проектов */
+    initBuildingsFilter();     /* фильтры карточек */
 
     initCardAnimations();
 }
@@ -89,13 +123,11 @@ function renderCamp(data) {
 
 function renderBuildingCard(b) {
     const badge = STATUS_LABEL[b.status] || b.status;
-    const tags = (b.params || []).map((p) =>
-        '<span class="building-tag">' + esc(p.name) +
-        " <b>" + bonusText(p.bonus) + "</b></span>"
-    ).join("");
+    const tags = buildingTags(b);
+    const affordable = b.status === "project" && checkProject(b).ok ? " is-affordable" : "";
 
     return `
-<details class="card building" data-status="${esc(b.status)}">
+<details class="card building${affordable}" data-status="${esc(b.status)}">
   <summary class="building-header">
     ${b.image ? '<img class="building-banner" src="' + esc(b.image) + '" alt="' + esc(b.imageAlt || "") + '" />' : ""}
     <h3 class="building-name">${esc(b.name)}</h3>
@@ -109,18 +141,120 @@ function renderBuildingCard(b) {
       <div class="building-dossier">
         ${costBlock(b.cost)}
         ${requirementsBlock(b.requirements)}
+        ${b.status === "project" ? projectVerdictBlock(b) : ""}
         ${b.description ? "<p>" + esc(b.description) + "</p>" : ""}
         ${(b.params || []).length > 0 ? `
         <h4>Параметры лагеря</h4>
         <ul class="building-bonuses">
           ${b.params.map((p) => "<li>" + esc(p.name) + " <b>" + bonusText(p.bonus) + "</b></li>").join("\n          ")}
         </ul>` : ""}
-        ${effectsTable(b.effects)}
+        ${effectsBlocks(b.effects)}
         ${upgradesBlock(b.upgrades)}
       </div>
     </div>
   </div>
 </details>`;
+}
+
+/* ---------- Фронт карточки: теги с итоговыми бонусами ---------- */
+
+/* Итоговые бонусы постройки: собственные параметры плюс параметры
+ * ПОСТРОЕННЫХ улучшений, слагаемые по имени параметра.
+ *
+ * Пример: Система укреплений даёт Военное дело +1, построенная
+ * Деревянная стена - ещё +1, и фронт карточки честно показывает
+ * "Военное дело +2". Каменная стена пока проект и в сумму не
+ * входит: её бонусы ещё не работают. У постройки-проекта
+ * учитываются только собственные параметры - улучшения у
+ * непостроенного здания стоять не могут.
+ *
+ * Через эту же функцию считает sumParams ("Параметры лагеря" и
+ * сводка) - правило подсчёта одно, и фронт карточки с итогами
+ * разъехаться не могут.
+ *
+ * Возвращает Map: имя параметра -> суммарный бонус. Порядок - как
+ * в JSON: сначала параметры постройки, потом улучшений */
+function mergedParams(b) {
+    const totals = new Map();
+
+    const add = (list) => {
+        for (const p of list) {
+            totals.set(p.name, (totals.get(p.name) || 0) + p.bonus);
+        }
+    };
+
+    add(b.params || []);
+
+    if (b.status === "built") {
+        for (const up of b.upgrades || []) {
+            if (up.status === "built") {
+                add(up.params || []);
+            }
+        }
+    }
+
+    return totals;
+}
+
+/* Расшифровка суммы из mergedParams: по каждому параметру - кто и
+   сколько дал. Источник - имя самой постройки для её параметров и
+   имя улучшения для его. Эту карту использует buildingTags для
+   title-подсказки на теге: "Система укреплений +1, Деревянная
+   стена +1". У проекта учитываются только собственные параметры -
+   как и в mergedParams, правила должны совпадать */
+function paramSources(b) {
+    const sourcesByParam = new Map();
+
+    const add = (sourceName, list) => {
+        for (const p of list) {
+            if (!sourcesByParam.has(p.name)) {
+                sourcesByParam.set(p.name, new Map());
+            }
+
+            const perSource = sourcesByParam.get(p.name);
+            perSource.set(sourceName, (perSource.get(sourceName) || 0) + p.bonus);
+        }
+    };
+
+    add(b.name, b.params || []);
+
+    if (b.status === "built") {
+        for (const up of b.upgrades || []) {
+            if (up.status === "built") {
+                add(up.name, up.params || []);
+            }
+        }
+    }
+
+    return sourcesByParam;
+}
+
+/* Теги на шапке карточки - то, что видно рядом с бейджем статуса:
+   один тег на параметр, улучшения своих тегов не плодят, а
+   вливаются в общую сумму */
+function buildingTags(b) {
+    const sourcesByParam = paramSources(b);
+    let html = "";
+
+    for (const [name, bonus] of mergedParams(b)) {
+        const perSource = sourcesByParam.get(name);
+        let titleAttr = "";
+
+        if (perSource && perSource.size > 1) {
+            const parts = [];
+
+            for (const [sourceName, sourceBonus] of perSource) {
+                parts.push(sourceName + " " + bonusText(sourceBonus));
+            }
+
+            titleAttr = ' title="' + esc(parts.join(", ")) + '"';
+        }
+
+        html += '<span class="building-tag"' + titleAttr + '>' + esc(name) +
+            " <b>" + bonusText(bonus) + "</b></span>";
+    }
+
+    return html;
 }
 
 /* Блок "Стоимость строительства". Отсутствующие валюты не печатаем:
@@ -179,8 +313,38 @@ function requirementsBlock(req) {
         </p>`;
 }
 
-/* Таблица эффектов. Колонки у построек разные (у бара четыре, у
-   укреплений одна), поэтому и шапка, и строки едут из данных. */
+/* Эффекты постройки. Таблиц может быть НЕСКОЛЬКО - например,
+ * активные и пассивные одновременно. В JSON это массив:
+ *   "effects": [
+ *     { "caption": "Активные эффекты", "columns": [...], "rows": [...] },
+ *     { "caption": "Пассивные эффекты", "columns": [...], "rows": [...] }
+ *   ]
+ *
+ * Подпись (caption) печатается видимым заголовком над таблицей */
+function effectsBlocks(effects) {
+    if (!effects) {
+        return "";
+    }
+
+    const list = Array.isArray(effects) ? effects : [effects];
+
+    return list.map((table) => {
+        const html = effectsTable(table);
+
+        if (html === "") {
+            return ""; // пустая таблица пропускается вместе с заголовком
+        }
+
+        const heading = table.caption
+            ? "\n        <h4>" + esc(table.caption) + "</h4>"
+            : "";
+
+        return heading + html;
+    }).join("");
+}
+
+/* Одна таблица эффектов. Колонки у построек разные (у бара четыре,
+   у укреплений одна), поэтому и шапка, и строки едут из данных */
 function effectsTable(effects) {
     if (!effects || !effects.rows || effects.rows.length === 0) {
         return "";
@@ -199,7 +363,6 @@ function effectsTable(effects) {
     return `
         <div class="table-scroll">
           <table class="bonus-table">
-            <caption class="sr-only">${esc(effects.caption)}</caption>
             <thead>
               <tr>${head}</tr>
             </thead>
@@ -235,6 +398,7 @@ function renderUpgrade(up) {
           <summary>${esc(up.name)}${up.status === "project" ? " (Проект)" : ""}</summary>
           ${costBlock(up.cost)}
           ${requirementsBlock(up.requirements)}
+          ${up.status === "project" ? projectVerdictBlock(up) : ""}
           <ul>
             ${items.join("\n            ")}
           </ul>
@@ -245,15 +409,15 @@ function renderUpgrade(up) {
 
 /* Считает вклады в параметры лагеря.
  *
- * Что считаем вкладом (правило подсчёта):
- *   - базовые параметры ПОСТРОЕННОГО здания;
- *   - параметры его ПОСТРОЕННЫХ улучшений: элитный алкоголь в баре,
- *     деревянная стена у укреплений - всё это уже стоит и работает.
- * Если в вашей кампании улучшения в сумму не складываются - убери
- * внутренний цикл по upgrades.
+ * Правило подсчёта живёт в mergedParams - той же функцией считает
+ * и фронт карточки, так что тег "Военное дело +2" и колонка
+ * "Система укреплений" в сводке разойтись не могут. Считаются
+ * параметры построенного здания плюс параметры его ПОСТРОЕННЫХ
+ * улучшений; проекты и черновики не считаются вовсе - их вклад
+ * ещё не построен.
  *
- * Возвращает Map: имя параметра -> Map(имя здания -> вклад здания).
- * Проекты и черновики не считаются вовсе - их вклад ещё не построен */
+ * Возвращает Map: имя параметра -> Map(имя здания -> вклад здания,
+ * уже включающий его улучшения) */
 function sumParams(buildings) {
     const byParam = new Map();
 
@@ -262,23 +426,12 @@ function sumParams(buildings) {
             continue;
         }
 
-        const sources = [b.params || []];
-
-        for (const up of b.upgrades || []) {
-            if (up.status === "built") {
-                sources.push(up.params || []);
+        for (const [name, bonus] of mergedParams(b)) {
+            if (!byParam.has(name)) {
+                byParam.set(name, new Map());
             }
-        }
 
-        for (const list of sources) {
-            for (const p of list) {
-                if (!byParam.has(p.name)) {
-                    byParam.set(p.name, new Map());
-                }
-
-                const perBuilding = byParam.get(p.name);
-                perBuilding.set(b.name, (perBuilding.get(b.name) || 0) + p.bonus);
-            }
+            byParam.get(name).set(b.name, bonus);
         }
     }
 
@@ -404,6 +557,238 @@ function renderCampSummary(buildings, byParam) {
 ${rows}
             </tbody>
           </table>`;
+}
+
+/* ================================================================
+ * РЕСУРСЫ СКЛАДА
+ * ================================================================ */
+
+/* "Ресурсы лагеря": значения из resources.json вписываются в чипы.
+   Поле updated необязательное: есть - покажем дату
+   "запасы на ...", нет - чип даты остаётся спрятанным. Без
+   JavaScript в чипах видны запасные числа из HTML */
+function updateCampResources() {
+    if (!campResources) {
+        return;
+    }
+
+    for (const chip of document.querySelectorAll(".camp-resources [data-resource]")) {
+        const value = campResources[chip.dataset.resource];
+
+        if (value !== undefined) {
+            chip.querySelector("b").textContent = value;
+        }
+    }
+
+    const dateChip = document.querySelector(".camp-resources .resource-date");
+
+    if (dateChip && campResources.updated) {
+        dateChip.querySelector("b").textContent = campResources.updated;
+        dateChip.hidden = false;
+    }
+}
+
+/* ================================================================
+ * ЧТО МОЖНО ПОСТРОИТЬ И УЛУЧШИТЬ
+ * ================================================================ */
+
+/* Проверяет один проект (постройку или улучшение со статусом
+ * "project"): можно ли строить его ПРЯМО СЕЙЧАС.
+ *
+ * Что проверяем - по данным, которые у нас есть:
+ *   - требование "построено": все ли нужные постройки возведены;
+ *   - стоимость: хватает ли материалов и золота со склада
+ *     (resources.json); не хватает - считаем, сколько именно.
+ * Персонал и договоры НЕ проверяем: в данных нет списка нанятых
+ * и подписанных договоров - они остаются в требованиях как текст.
+ *
+ * Возвращает { ok, missing }: ok - строить можно, missing - список
+ * того, чего не хватает. Если resources.json не загрузился,
+ * проверка запасов пропускается: ok означает "требования выполнены",
+ * а текст обзора добавит оговорку про неизвестные запасы */
+function checkProject(project) {
+    const missing = [];
+
+    const builtNames = new Set(
+        allBuildings
+            .filter((b) => b.status === "built")
+            .map((b) => b.name)
+    );
+
+    const req = project.requirements || {};
+
+    if (req.buildings) {
+        const notBuilt = req.buildings.filter(
+            (name) => !builtNames.has(name)
+        );
+
+        if (notBuilt.length > 0) {
+            missing.push("постройки: " + notBuilt.join(", "));
+        }
+    }
+
+    if (campResources && project.cost) {
+        const lackingMaterials =
+            (project.cost.materials || 0) - (campResources.materials || 0);
+        const lackingGold =
+            (project.cost.gold || 0) - (campResources.gold || 0);
+
+        if (lackingMaterials > 0) {
+            missing.push("материалов: " + lackingMaterials);
+        }
+        if (lackingGold > 0) {
+            missing.push("золота: " + lackingGold);
+        }
+    }
+
+    return { ok: missing.length === 0, missing: missing };
+}
+
+/* Все проекты поселения: постройки-проекты плюс улучшения-проекты
+   у ПОСТРОЕННЫХ зданий. Улучшать непостроенное бессмысленно -
+   такие улучшения в обзор не берём */
+function collectProjects() {
+    const entries = [];
+
+    for (const b of allBuildings) {
+        if (b.status === "project") {
+            entries.push({ owner: null, project: b });
+        } else if (b.status === "built") {
+            for (const up of b.upgrades || []) {
+                if (up.status === "project") {
+                    entries.push({ owner: b.name, project: up });
+                }
+            }
+        }
+    }
+
+    return entries;
+}
+
+/* Обзор "Что можно построить и улучшить": каждый проект с вердиктом.
+   Доступные поднимаются наверх - это и есть ответ "что делать
+   дальше". Одна проверка (checkProject) кормит и обзор, и строку
+   в досье карточки - вердикты не могут разойтись */
+function renderProjectsOverview() {
+    const slot = document.getElementById("projects-overview");
+
+    if (!slot) {
+        return;
+    }
+
+    const entries = collectProjects()
+        .map((entry) => {
+            entry.verdict = checkProject(entry.project);
+            return entry;
+        })
+        .sort((a, b) => Number(b.verdict.ok) - Number(a.verdict.ok));
+
+    if (entries.length === 0) {
+        slot.innerHTML =
+            '<p class="meta-info">Проектов нет - всё задуманное ' +
+            "уже построено.</p>";
+        return;
+    }
+
+    const rows = entries.map((entry) => {
+        const v = entry.verdict;
+        const owner = entry.owner
+            ? ' <span class="project-owner">— улучшение постройки «' +
+              esc(entry.owner) + "»</span>"
+            : "";
+
+        const verdict = v.ok
+            ? (campResources
+                ? "Доступно: требования выполнены, материалов хватает"
+                : "Требования выполнены; запасы неизвестны (resources.json не загрузился)")
+            : "Не хватает: " + esc(v.missing.join("; "));
+
+        /* Персонал и договоры не проверяются - показываем как есть */
+        const req = entry.project.requirements || {};
+        const notes = [];
+
+        if (req.staff !== undefined) {
+            notes.push("персонал: " + esc(req.staff));
+        }
+        if (req.contracts) {
+            notes.push("договор: " + esc(req.contracts.join(", ")));
+        }
+
+        return `
+    <li class="project-row ${v.ok ? "is-ok" : "is-blocked"}">
+      <p class="project-name">${esc(entry.project.name)}${owner}</p>
+      <p class="project-verdict">${verdict}</p>
+      ${notes.length > 0 ? '<p class="meta-info">' + notes.join(" · ") + "</p>" : ""}
+    </li>`;
+    }).join("");
+
+    const ready = entries.filter((entry) => entry.verdict.ok).length;
+
+    slot.innerHTML =
+        (ready > 0
+            ? '<p class="projects-ready">Доступно прямо сейчас: ' +
+              ready + " из " + entries.length + "</p>\n"
+            : "") +
+        '<ul class="projects-overview">' + rows + "\n</ul>";
+}
+
+/* Строка-вердикт в досье проекта (постройки или улучшения): можно
+   ли строить прямо сейчас. Та же проверка, что и в обзоре, -
+   карточка не может противоречить обзору */
+function projectVerdictBlock(project) {
+    const v = checkProject(project);
+
+    const text = v.ok
+        ? (campResources
+            ? "Можно строить: требования выполнены, материалов хватает"
+            : "Требования выполнены; запасы материалов не проверялись")
+        : "Пока нельзя: " + v.missing.join("; ");
+
+    return '\n        <p class="project-verdict ' +
+        (v.ok ? "ok" : "blocked") + '">' + esc(text) + "</p>";
+}
+
+/* ================================================================
+ * ФИЛЬТРЫ КАРТОЧЕК
+ * ================================================================ */
+
+/* Кнопки "Все / Построено / Проекты" над сеткой. Карточки не
+   удаляются, а прячутся атрибутом hidden - фильтр обратим, и
+   открытая карточка не закрывается при переключении.
+   Активная кнопка подсвечивается классом is-active */
+function initBuildingsFilter() {
+    const bar = document.querySelector(".buildings-filter");
+
+    if (!bar) {
+        return;
+    }
+
+    bar.addEventListener("click", (event) => {
+        const btn = event.target.closest(".filter-btn");
+
+        if (!btn) {
+            return;
+        }
+
+        for (const other of bar.querySelectorAll(".filter-btn")) {
+            const active = other === btn;
+
+            other.classList.toggle("is-active", active);
+            other.setAttribute("aria-pressed", active ? "true" : "false");
+        }
+
+        applyBuildingsFilter(btn.dataset.filter);
+    });
+}
+
+/* Скрытие задаём атрибутом hidden, а не классом: для <details> это
+   штатный способ. Важно: у ОТКРЫТОЙ карточки в CSS стоит display:
+   grid, который перебивает браузерное скрытие [hidden] - поэтому
+   в styles.css есть правило details.card.building[hidden] */
+function applyBuildingsFilter(filter) {
+    for (const card of grid.querySelectorAll("details.card.building")) {
+        card.hidden = filter !== "all" && card.dataset.status !== filter;
+    }
 }
 
 /* ---------- Мелкие помощники шаблонов ---------- */
