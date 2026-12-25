@@ -44,14 +44,20 @@ const grid = document.querySelector(".buildings-grid");
 const campList = document.querySelector(".camp-bonuses");
 const summarySlot = document.getElementById("camp-summary");
 
-/* Все загруженные здания (включая черновики). Пригодится
-   мини-заданию №4 - счётчику построек */
+/* Все загруженные здания (включая черновики): их видит счётчик
+   построек и проверки проектов */
 let allBuildings = [];
 
 /* Ресурсы склада из resources.json: null - файл не загрузился.
    Тогда страница работает, но проверка "хватает ли материалов"
    в обзоре проектов пропускается (запасы неизвестны) */
 let campResources = null;
+
+/* Итоговые параметры лагеря (та же карта, что питает список
+   "Параметры лагеря" и сводку). Заполняется в renderCamp ДО
+   отрисовки карточек: вердикт проекта в его досье ("параметр
+   Достаток: 0 из 3") сверяется с живыми суммами через checkProject */
+let campParamTotals = null;
 
 /* Загрузка данных. Скрипт подключён с defer, так что DOM уже готов.
  * async/await - как в Хронике (ЛР5); ошибки ловим одним try/catch */
@@ -112,12 +118,19 @@ function showLoadError(error) {
  * ПРОВЕРКА ДАННЫХ: отчёт ГМу об опечатках в buildings.json
  * ================================================================ */
 
-/* Проверка файла целиком. Возвращает массив строк-проблем:
-   пустой массив - всё в порядке */
+/* Проверка файла целиком. Возвращает { errors, notices }:
+   errors - то, из-за чего страница врёт (неизвестный статус,
+   бонус строкой, кривая строка таблицы); notices - замечания
+   о нормальной жизни кампании (требование ссылается на постройку,
+   которую ещё не описали в файле). Плашка на странице появляется
+   только из-за errors; notices живут в консоли и ГМа не дёргают */
 function validateCampData(data) {
     if (!Array.isArray(data.buildings)) {
-        return ["В файле нет массива buildings - карточки строить" +
-            " не из чего. Проверь структуру: { \"buildings\": [ ... ] }"];
+        return {
+            errors: ["В файле нет массива buildings - карточки строить" +
+                " не из чего. Проверь структуру: { \"buildings\": [ ... ] }"],
+            notices: [],
+        };
     }
 
     return validateBuildings(data.buildings);
@@ -129,20 +142,33 @@ function validateCampData(data) {
    имена (проход 1 - формат полей), и только потом проверяем
    ссылки (проход 2) */
 function validateBuildings(buildings) {
-    const problems = [];
+    const errors = [];
+    const notices = [];
     const byName = new Map(); // имя -> постройка
     const bySlug = new Map(); // слаг ссылки -> имя постройки
+
+    /* Реестр параметров живёт в HTML (список "Параметры лагеря").
+       Берём оттуда, чтобы поймать опечатку в требовании-параметре
+       ("Достатокк >= 3" не выполнится никогда, а выглядит как
+       "ещё не накопили"). На странице без списка - не наша страница,
+       проверку пропускаем */
+    const knownParams = campList
+        ? new Set(Array.from(
+            campList.querySelectorAll("li"),
+            (li) => li.dataset.param
+        ))
+        : null;
 
     /* ---------- Проход 1: формат полей ---------- */
     for (const b of buildings) {
         if (!b.name) {
-            problems.push("Постройка без имени (name) - требования и" +
+            errors.push("Постройка без имени (name) - требования и" +
                 " сводка различают постройки по именам, эту не найти");
             continue; // имя - ключ ко всем сообщениям ниже
         }
 
         if (byName.has(b.name)) {
-            problems.push("Имя \"" + b.name + "\" встречается дважды -" +
+            errors.push("Имя \"" + b.name + "\" встречается дважды -" +
                 " вклад одного из дублей потеряется в подсчётах");
         }
         byName.set(b.name, b);
@@ -154,10 +180,10 @@ function validateBuildings(buildings) {
         const slug = cardSlug(b.name);
 
         if (slug === "") {
-            problems.push(b.name + ": из имени не выходит адрес" +
+            errors.push(b.name + ": из имени не выходит адрес" +
                 " карточки - в нём нет ни букв, ни цифр");
         } else if (bySlug.has(slug)) {
-            problems.push("\"" + bySlug.get(slug) + "\" и \"" + b.name +
+            errors.push("\"" + bySlug.get(slug) + "\" и \"" + b.name +
                 "\": имена разные, а адрес #" + slug + " один - ссылка" +
                 " откроет только первую из карточек");
         } else {
@@ -165,31 +191,36 @@ function validateBuildings(buildings) {
         }
 
         if (!KNOWN_STATUSES.has(b.status)) {
-            problems.push(b.name + ": неизвестный статус " +
+            errors.push(b.name + ": неизвестный статус " +
                 JSON.stringify(b.status) +
                 " (жду built, project или draft) - карточка не" +
                 " красится, не фильтруется и в подсчёты не попадает");
         }
 
-        checkParams(b.name, b.params, problems);
-        checkEffectsRows(b.name, b.effects, problems);
+        checkCost(b.name, b.cost, errors);
+        checkParams(b.name, b.params, errors);
+        checkEffectsRows(b.name, b.effects, errors);
+        checkRequirementsFormat(b.name, b.requirements, knownParams, errors);
+        checkUnlocks(b.name, b.unlocks, errors);
 
         for (const up of b.upgrades || []) {
             const owner = b.name + " → улучшение \"" +
                 (up.name || "без имени") + "\"";
 
             if (!KNOWN_UPGRADE_STATUSES.has(up.status)) {
-                problems.push(owner + ": неизвестный статус " +
+                errors.push(owner + ": неизвестный статус " +
                     JSON.stringify(up.status) + " (жду built или project)");
             }
 
             if (b.status !== "built" && up.status === "built") {
-                problems.push(owner + ": помечено как построенное, а сама" +
+                errors.push(owner + ": помечено как построенное, а сама" +
                     " постройка - нет. Улучшение не может быть построено" +
                     " раньше постройки (частая ошибка при копировании блока)");
             }
 
-            checkParams(owner, up.params, problems);
+            checkCost(owner, up.cost, errors);
+            checkParams(owner, up.params, errors);
+            checkRequirementsFormat(owner, up.requirements, knownParams, errors);
         }
     }
 
@@ -199,17 +230,17 @@ function validateBuildings(buildings) {
             continue;
         }
 
-        checkRequirements(b.name, b.requirements, byName, problems);
+        checkRequirements(b.name, b.requirements, byName, notices);
 
         for (const up of b.upgrades || []) {
             if (up.name) {
                 checkRequirements(b.name + " → " + up.name,
-                    up.requirements, byName, problems);
+                    up.requirements, byName, notices);
             }
         }
     }
 
-    return problems;
+    return { errors: errors, notices: notices };
 }
 
 /* Параметры [{ name, bonus }]: бонус обязан быть числом. Строка
@@ -252,18 +283,77 @@ function checkEffectsRows(owner, effects, problems) {
     }
 }
 
-/* Требования "построено: ...": имя обязано существовать, и цель
-   не должна быть черновиком - черновик нельзя построить */
-function checkRequirements(owner, requirements, byName, problems) {
+/* Стоимость: все валюты - числа. Строка "1800" страницу не рушит,
+   но тихо портит проверку "хватает ли материалов" склейкой строк */
+function checkCost(owner, cost, errors) {
+    for (const key of ["materials", "gold", "merit"]) {
+        const value = (cost || {})[key];
+
+        if (value !== undefined && typeof value !== "number") {
+            errors.push(owner + ": стоимость, поле \"" + key + "\" - " +
+                JSON.stringify(value) + " не число (в JSON - без кавычек)");
+        }
+    }
+}
+
+/* Формат требований-параметров: [{ name, min }]. Имя обязано быть
+   из реестра "Параметры лагеря" - опечатку в имени страница не
+   отличит от нуля, и требование повиснет навсегда */
+function checkRequirementsFormat(owner, requirements, knownParams, errors) {
+    for (const p of (requirements || {}).params || []) {
+        if (!p.name) {
+            errors.push(owner + ": требование-параметр без имени (name)");
+        } else if (knownParams && !knownParams.has(p.name)) {
+            errors.push(owner + ": в требованиях параметр \"" + p.name +
+                "\", которого нет в списке \"Параметры лагеря\"" +
+                " (settlement.html) - опечатка или новый параметр," +
+                " который забыли добавить в список?");
+        }
+
+        if (typeof p.min !== "number") {
+            errors.push(owner + ": требование-параметр \"" + p.name +
+                "\" - порог " + JSON.stringify(p.min) +
+                " не число (в JSON - без кавычек)");
+        }
+    }
+}
+
+/* "Открывает": у каждого элемента обязаны быть тип (label - "Вариант
+   обучения", "Зачарование", "Решение"...) и имя. Заметки -
+   свободный текст, их не проверяем */
+function checkUnlocks(owner, unlocks, errors) {
+    for (const u of unlocks || []) {
+        const name = owner + " → открывает \"" +
+            (u.name || "без имени") + "\"";
+
+        if (!u.label) {
+            errors.push(name + ": не указан тип (label) - \"Вариант" +
+                " обучения\", \"Зачарование\", \"Решение\" и т.п.");
+        }
+
+        if (!u.name) {
+            errors.push(owner + ": элемент \"Открывает\" без имени (name)");
+        }
+
+        checkCost(name, u.cost, errors);
+    }
+}
+
+/* Требования "построено: ...". Это не ошибка, а замечание: кампания
+   живёт, и проект может ссылаться на постройку, которую ещё не
+   описали в файле (или на черновик-заготовку). Плашкой ГМа дёргать
+   не стоит, но в консоли пусть висит - чтобы не потерялось */
+function checkRequirements(owner, requirements, byName, notices) {
     for (const name of (requirements || {}).buildings || []) {
         const target = byName.get(name);
 
         if (!target) {
-            problems.push(owner + ": в требованиях указана постройка \"" +
-                name + "\", которой нет в файле. Опечатка? Такое" +
-                " требование не выполнить никогда");
+            notices.push(owner + ": в требованиях указана постройка \"" +
+                name + "\", которой пока нет в файле. Если это не" +
+                " опечатка - добавь её блок в buildings.json, когда" +
+                " постройка появится в игре");
         } else if (target.status === "draft") {
-            problems.push(owner + ": требуется \"" + name + "\", но она" +
+            notices.push(owner + ": требуется \"" + name + "\", но она" +
                 " пока в черновиках - проект будет недоступен, пока" +
                 " черновик не построят");
         }
@@ -286,31 +376,34 @@ function problemsWord(count) {
     return "проблем";
 }
 
-/* Печать отчёта: короткая строка в консоль, если всё чисто, и
-   развёрнутый список, если нет. Плюс плашка на самой странице:
-   консоль открывают, только когда уже ищут проблему, а плашка
-   сама скажет ГМу, что пора. Появляется только при непустом
-   списке - чистый файл её никогда не покажет */
-function reportDataProblems(problems) {
+/* Печать отчёта. Плашка на странице - только про ошибки: замечания
+   о неописанных постройках - нормальное состояние живой кампании,
+   и дёргать ими ГМа не надо. Консоль показывает всё: ошибки -
+   предупреждениями, замечания - обычными строками */
+function reportDataProblems(report) {
     const banner = document.getElementById("data-problems");
 
-    if (banner && problems.length > 0) {
+    if (banner && report.errors.length > 0) {
         banner.hidden = false;
         banner.textContent =
-            "В данных поселения " + problems.length + " " +
-            problemsWord(problems.length) +
+            "В данных поселения " + report.errors.length + " " +
+            problemsWord(report.errors.length) +
             " - в консоли браузера (F12) есть список.";
     }
 
-    if (problems.length === 0) {
+    if (report.errors.length === 0 && report.notices.length === 0) {
         console.info("buildings.json: проверка прошла, ошибок нет");
         return;
     }
 
-    console.groupCollapsed("buildings.json: проблем - " + problems.length);
+    console.groupCollapsed("buildings.json: ошибок - " +
+        report.errors.length + ", замечаний - " + report.notices.length);
 
-    for (const text of problems) {
+    for (const text of report.errors) {
         console.warn("- " + text);
+    }
+    for (const text of report.notices) {
+        console.info("- " + text);
     }
 
     console.groupEnd();
@@ -323,11 +416,15 @@ function renderCamp(data) {
     /* Проверка данных */
     reportDataProblems(validateCampData(data));
 
+    /* Суммы параметров - ДО отрисовки карточек: вердикт проекта в
+       досье ("параметр Достаток: 0 из 3") сверяется с ними через
+       checkProject, а карточки строятся раньше обзора */
+    const byParam = sumParams(allBuildings);
+    campParamTotals = byParam;
+
     grid.innerHTML = allBuildings
         .filter((b) => b.status !== "draft")
         .map(renderBuildingCard).join("");
-
-    const byParam = sumParams(allBuildings);
 
     updateCampParams(byParam);
     updateBuildingsCounter();
@@ -349,7 +446,7 @@ function renderBuildingCard(b) {
 
     return `
 <details class="card building${affordable}" id="${CARD_ID_PREFIX}${cardSlug(b.name)}" data-status="${esc(b.status)}">
-  <summary class="building-header">
+  <summary class="building-header${b.image ? "" : " no-banner"}">
     ${b.image ? '<img class="building-banner" src="' + esc(b.image) + '" alt="' + esc(b.imageAlt || "") + '" />' : ""}
     <h3 class="building-name">${esc(b.name)}</h3>
     <span class="building-tags">
@@ -364,12 +461,14 @@ function renderBuildingCard(b) {
         ${requirementsBlock(b.requirements)}
         ${b.status === "project" ? projectVerdictBlock(b) : ""}
         ${b.description ? "<p>" + esc(b.description) + "</p>" : ""}
+        ${notesBlock(b.notes)}
         ${(b.params || []).length > 0 ? `
         <h4>Параметры лагеря</h4>
         <ul class="building-bonuses">
           ${b.params.map((p) => "<li>" + esc(p.name) + " <b>" + bonusText(p.bonus) + "</b></li>").join("\n          ")}
         </ul>` : ""}
         ${effectsBlocks(b.effects)}
+        ${unlocksBlock(b.unlocks)}
         ${upgradesBlock(b.upgrades)}
       </div>
     </div>
@@ -388,6 +487,11 @@ function renderBuildingCard(b) {
  * входит: её бонусы ещё не работают. У постройки-проекта
  * учитываются только собственные параметры - улучшения у
  * непостроенного здания стоять не могут.
+ *
+ * Исключение - улучшение-уровень с paramsReplace: оно пишет в
+ * params новый ИТОГ по своим параметрам, а не прирост. "Второй
+ * уровень" госпиталя даёт Здоровье +4 целиком, замещая +1 базы, -
+ * иначе сумма показала бы +5, чего в игре нет.
  *
  * Через эту же функцию считает sumParams ("Параметры лагеря" и
  * сводка) - правило подсчёта одно, и фронт карточки с итогами
@@ -408,9 +512,19 @@ function mergedParams(b) {
 
     if (b.status === "built") {
         for (const up of b.upgrades || []) {
-            if (up.status === "built") {
-                add(up.params || []);
+            if (up.status !== "built") {
+                continue;
             }
+
+            /* Уровень замещает базу: по его параметрам старый вклад
+               обнуляется, потом добавляется новый итог */
+            if (up.paramsReplace) {
+                for (const p of up.params || []) {
+                    totals.set(p.name, 0);
+                }
+            }
+
+            add(up.params || []);
         }
     }
 
@@ -422,7 +536,9 @@ function mergedParams(b) {
    имя улучшения для его. Эту карту использует buildingTags для
    title-подсказки на теге: "Система укреплений +1, Деревянная
    стена +1". У проекта учитываются только собственные параметры -
-   как и в mergedParams, правила должны совпадать */
+   как и в mergedParams, правила должны совпадать. Улучшение-уровень
+   (paramsReplace) убирает базу из подсказки: вклад госпиталя
+   называет "Второй уровень +4", без устаревшего "+1 базы" */
 function paramSources(b) {
     const sourcesByParam = new Map();
 
@@ -441,9 +557,23 @@ function paramSources(b) {
 
     if (b.status === "built") {
         for (const up of b.upgrades || []) {
-            if (up.status === "built") {
-                add(up.name, up.params || []);
+            if (up.status !== "built") {
+                continue;
             }
+
+            /* Уровень замещает базу: вклад самой постройки по этим
+               параметрам больше не действует */
+            if (up.paramsReplace) {
+                for (const p of up.params || []) {
+                    const perSource = sourcesByParam.get(p.name);
+
+                    if (perSource) {
+                        perSource.delete(b.name);
+                    }
+                }
+            }
+
+            add(up.name, up.params || []);
         }
     }
 
@@ -478,9 +608,12 @@ function buildingTags(b) {
     return html;
 }
 
-/* Блок "Стоимость строительства". Отсутствующие валюты не печатаем:
-   у улучшений бывают только материалы или только золото */
-function costBlock(cost) {
+/* Блок стоимости. Отсутствующие валюты не печатаем: у улучшений и
+   "Открывает"-элементов бывают только материалы, только золото
+   или только заслуги. Заголовок можно задать свой ("Стоимость
+   обучения"), а можно убрать вовсе - тогда печатается одна
+   мета-строка, как внутри "Открывает"-карточек */
+function costBlock(cost, heading) {
     if (!cost) {
         return "";
     }
@@ -493,19 +626,27 @@ function costBlock(cost) {
     if (cost.gold !== undefined) {
         items.push('<span class="item">золото: ' + esc(cost.gold) + "</span>");
     }
+    if (cost.merit !== undefined) {
+        items.push('<span class="item">заслуги: ' + esc(cost.merit) + "</span>");
+    }
 
     if (items.length === 0) {
         return "";
     }
 
+    const title = heading === undefined
+        ? "Стоимость строительства"
+        : heading;
+
     return `
-        <h4>Стоимость строительства</h4>
-        <p class="building-meta">
+        ${title ? "<h4>" + esc(title) + "</h4>\n        " : ""}<p class="building-meta">
           ${items.join("\n          ")}
         </p>`;
 }
 
-/* Блок "Требования к эксплуатации": персонал, нужные постройки, договоры. */
+/* Блок "Требования к эксплуатации": персонал, нужные постройки,
+   договоры, пороги параметров лагеря и прочие условия свободным
+   текстом ("нет дефицита", "шаман Крикун жив и в поселении") */
 function requirementsBlock(req) {
     if (!req) {
         return "";
@@ -521,6 +662,13 @@ function requirementsBlock(req) {
     }
     if (req.contracts) {
         items.push('<span class="item">договор: ' + esc(req.contracts.join(", ")) + "</span>");
+    }
+    for (const p of req.params || []) {
+        items.push('<span class="item">параметр: ' + esc(p.name) +
+            " ≥ " + esc(p.min) + "</span>");
+    }
+    for (const text of req.other || []) {
+        items.push('<span class="item">условие: ' + esc(text) + "</span>");
     }
 
     if (items.length === 0) {
@@ -620,6 +768,52 @@ function renderUpgrade(up) {
           ${costBlock(up.cost)}
           ${requirementsBlock(up.requirements)}
           ${up.status === "project" ? projectVerdictBlock(up) : ""}
+          <ul>
+            ${items.join("\n            ")}
+          </ul>
+        </details>`;
+}
+
+/* ---------- Дополнения и блок "Открывает" ---------- */
+
+/* Дополнения к досье: то, что в Discord приезжает комментариями к
+   топику или правками статьи, но не ложится ни в один
+   типизированный блок. Свободный текст; числа со знаком -
+   золотым, как в заметках улучшений */
+function notesBlock(notes) {
+    if (!notes || notes.length === 0) {
+        return "";
+    }
+
+    return `
+        <ul class="building-notes">
+          ${notes.map((text) => "<li>" + boldSigned(text) + "</li>").join("\n          ")}
+        </ul>`;
+}
+
+/* Блок "Открывает": варианты обучения, зачарования, решения,
+   снаряжение - всё, доступ к чему даёт постройка. В Discord
+   детали живут в комментариях к топику; здесь - сворачиваемые
+   блоки рядом с улучшениями */
+function unlocksBlock(unlocks) {
+    if (!unlocks || unlocks.length === 0) {
+        return "";
+    }
+
+    return `
+        <h4>Открывает</h4>
+        ${unlocks.map(renderUnlock).join("\n        ")}`;
+}
+
+function renderUnlock(u) {
+    const items = (u.notes || []).map((note) =>
+        "<li>" + boldSigned(note) + "</li>"
+    );
+
+    return `
+        <details class="unlock">
+          <summary><span class="unlock-kind">${esc(u.label)}:</span> ${esc(u.name)}</summary>
+          ${costBlock(u.cost, "")}
           <ul>
             ${items.join("\n            ")}
           </ul>
@@ -818,10 +1012,14 @@ function updateCampResources() {
  *
  * Что проверяем - по данным, которые у нас есть:
  *   - требование "построено": все ли нужные постройки возведены;
- *   - стоимость: хватает ли материалов и золота со склада
+ *   - требование-параметр: хватает ли текущих сумм лагеря
+ *     ("Достаток >= 3" сверяется с тем же расчётом, что питает
+ *     список "Параметры лагеря" и сводку);
+ *   - стоимость: хватает ли материалов, золота и заслуг со склада
  *     (resources.json); не хватает - считаем, сколько именно.
- * Персонал и договоры НЕ проверяем: в данных нет списка нанятых
- * и подписанных договоров - они остаются в требованиях как текст.
+ * Персонал, договоры и прочие условия НЕ проверяем: в данных нет
+ * списка нанятых и подписанных договоров - они остаются в
+ * требованиях как текст.
  *
  * Возвращает { ok, missing }: ok - строить можно, missing - список
  * того, чего не хватает. Если resources.json не загрузился,
@@ -848,17 +1046,35 @@ function checkProject(project) {
         }
     }
 
+    /* Требования-параметры - по живым суммам лагеря */
+    if (campParamTotals) {
+        for (const p of req.params || []) {
+            const perBuilding = campParamTotals.get(p.name);
+            const current = perBuilding ? paramTotal(perBuilding) : 0;
+
+            if (current < p.min) {
+                missing.push("параметр " + p.name + ": " +
+                    bonusText(current) + " из " + p.min);
+            }
+        }
+    }
+
     if (campResources && project.cost) {
         const lackingMaterials =
             (project.cost.materials || 0) - (campResources.materials || 0);
         const lackingGold =
             (project.cost.gold || 0) - (campResources.gold || 0);
+        const lackingMerit =
+            (project.cost.merit || 0) - (campResources.merit || 0);
 
         if (lackingMaterials > 0) {
             missing.push("материалов: " + lackingMaterials);
         }
         if (lackingGold > 0) {
             missing.push("золота: " + lackingGold);
+        }
+        if (lackingMerit > 0) {
+            missing.push("заслуг: " + lackingMerit);
         }
     }
 

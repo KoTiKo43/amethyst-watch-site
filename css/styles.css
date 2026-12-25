@@ -360,6 +360,21 @@ details.card.building[data-status="project"] .status-badge {
     transform: rotate(90deg);
 }
 
+/* Карточка без баннера: шапка компактнее, шеврон прижимается
+   к верхушке, а не висит посередине строки имени */
+.building-header.no-banner {
+    padding-top: 12px;
+}
+
+.building-header.no-banner::after {
+    top: 10px;
+}
+
+/* Длинное имя в два ряда не подлезает под шеврон справа */
+.building-header.no-banner .building-name {
+    padding-right: 44px;
+}
+
 /* 4.2.2. Полное досье (видно только у открытой карточки) */
 .building-body {
     min-width: 0; /* разрешаем ужаться внутри Grid-колонки */
@@ -539,6 +554,48 @@ details.card.building[open].is-closing {
 }
 
 .upgrade[data-status="built"] ul b {
+    color: var(--gold);
+}
+
+/* 4.6.1. Блок "Открывает": варианты обучения, зачарования,
+   решения, снаряжение. Свёрнутые карточки - как улучшения,
+   тип приглушён, имя - золотым */
+.unlock {
+    margin-top: 12px;
+    padding: 8px 12px;
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.unlock summary {
+    cursor: pointer;
+    color: var(--gold);
+    font-weight: bold;
+}
+
+.unlock-kind {
+    color: var(--text-muted);
+    font-weight: normal;
+}
+
+.unlock ul {
+    margin: 8px 0 0;
+    padding-left: 20px;
+}
+
+.unlock ul b {
+    color: var(--gold);
+}
+
+/* 4.6.2. Дополнения к досье: свободный текст из комментариев
+   к топику постройки; числа со знаком - золотым */
+.building-notes {
+    margin: 8px 0 0;
+    padding-left: 20px;
+}
+
+.building-notes b {
     color: var(--gold);
 }
 
