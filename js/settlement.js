@@ -31,6 +31,15 @@ const RESOURCES_URL = "resources.json";
    ещё и красят бейдж (CSS по data-status) */
 const STATUS_LABEL = { built: "Построено", project: "Проект" };
 
+/* Статусы постройки. STATUS_LABEL для валидатора не годится: он
+   про рендер, и черновиков (draft) в нём нет специально - они на
+   страницу не попадают */
+const KNOWN_STATUSES = new Set(["built", "project", "draft"]);
+
+/* У улучшений черновиков не бывает: черновик - это целая
+   постройка-образец для копирования */
+const KNOWN_UPGRADE_STATUSES = new Set(["built", "project"]);
+
 const grid = document.querySelector(".buildings-grid");
 const campList = document.querySelector(".camp-bonuses");
 const summarySlot = document.getElementById("camp-summary");
@@ -99,9 +108,174 @@ function showLoadError(error) {
     grid.replaceChildren(notice);
 }
 
+/* ================================================================
+ * ПРОВЕРКА ДАННЫХ: отчёт об опечатках в buildings.json
+ * ================================================================ */
+
+/* Проверка файла целиком. Возвращает массив строк-проблем:
+   пустой массив - всё в порядке */
+function validateCampData(data) {
+    if (!Array.isArray(data.buildings)) {
+        return ["В файле нет массива buildings - карточки строить" +
+            " не из чего. Проверь структуру: { \"buildings\": [ ... ] }"];
+    }
+
+    return validateBuildings(data.buildings);
+}
+
+/* Проверки двухпроходные: постройки ссылаются друг на друга по
+   именам (требования "построено: ..."), и ссылка может указывать
+   на блок, описанный ниже по файлу. Поэтому сначала собираем все
+   имена (проход 1 - формат полей), и только потом проверяем
+   ссылки (проход 2) */
+function validateBuildings(buildings) {
+    const problems = [];
+    const byName = new Map(); // имя -> постройка
+
+    /* ---------- Проход 1: формат полей ---------- */
+    for (const b of buildings) {
+        if (!b.name) {
+            problems.push("Постройка без имени (name) - требования и" +
+                " сводка различают постройки по именам, эту не найти");
+            continue; // имя - ключ ко всем сообщениям ниже
+        }
+
+        if (byName.has(b.name)) {
+            problems.push("Имя \"" + b.name + "\" встречается дважды -" +
+                " вклад одного из дублей потеряется в подсчётах");
+        }
+        byName.set(b.name, b);
+
+        if (!KNOWN_STATUSES.has(b.status)) {
+            problems.push(b.name + ": неизвестный статус " +
+                JSON.stringify(b.status) +
+                " (жду built, project или draft) - карточка не" +
+                " красится, не фильтруется и в подсчёты не попадает");
+        }
+
+        checkParams(b.name, b.params, problems);
+        checkEffectsRows(b.name, b.effects, problems);
+
+        for (const up of b.upgrades || []) {
+            const owner = b.name + " → улучшение \"" +
+                (up.name || "без имени") + "\"";
+
+            if (!KNOWN_UPGRADE_STATUSES.has(up.status)) {
+                problems.push(owner + ": неизвестный статус " +
+                    JSON.stringify(up.status) + " (жду built или project)");
+            }
+
+            if (b.status !== "built" && up.status === "built") {
+                problems.push(owner + ": помечено как построенное, а сама" +
+                    " постройка - нет. Улучшение не может быть построено" +
+                    " раньше постройки (частая ошибка при копировании блока)");
+            }
+
+            checkParams(owner, up.params, problems);
+        }
+    }
+
+    /* ---------- Проход 2: ссылки на другие постройки ---------- */
+    for (const b of buildings) {
+        if (!b.name) {
+            continue;
+        }
+
+        checkRequirements(b.name, b.requirements, byName, problems);
+
+        for (const up of b.upgrades || []) {
+            if (up.name) {
+                checkRequirements(b.name + " → " + up.name,
+                    up.requirements, byName, problems);
+            }
+        }
+    }
+
+    return problems;
+}
+
+/* Параметры [{ name, bonus }]: бонус обязан быть числом. Строка
+   "+2" страницу не рушит, но тихо портит все суммы - сложение с
+   числом даст склейку строк */
+function checkParams(owner, params, problems) {
+    for (const p of params || []) {
+        if (!p.name) {
+            problems.push(owner + ": параметр без имени (name)");
+        }
+
+        if (typeof p.bonus !== "number") {
+            problems.push(owner + ": параметр \"" + p.name + "\" - бонус " +
+                JSON.stringify(p.bonus) + " не число (в JSON - без кавычек)");
+        }
+    }
+}
+
+/* Строки таблиц эффектов обязаны совпадать по длине с колонками.
+   Формат допускает одну таблицу объектом - учитываем и это */
+function checkEffectsRows(owner, effects, problems) {
+    const tables = Array.isArray(effects)
+        ? effects
+        : (effects ? [effects] : []);
+
+    for (const table of tables) {
+        const width = (table.columns || []).length;
+        const rows = table.rows || [];
+
+        for (let i = 0; i < rows.length; i++) {
+            const cells = Array.isArray(rows[i]) ? rows[i].length : null;
+
+            if (cells !== width) {
+                problems.push(owner + ": таблица \"" +
+                    (table.caption || "эффекты") + "\", строка " + (i + 1) +
+                    " - " + (cells === null ? "не массив" : cells + " ячеек") +
+                    " вместо " + width);
+            }
+        }
+    }
+}
+
+/* Требования "построено: ...": имя обязано существовать, и цель
+   не должна быть черновиком - черновик нельзя построить */
+function checkRequirements(owner, requirements, byName, problems) {
+    for (const name of (requirements || {}).buildings || []) {
+        const target = byName.get(name);
+
+        if (!target) {
+            problems.push(owner + ": в требованиях указана постройка \"" +
+                name + "\", которой нет в файле. Опечатка? Такое" +
+                " требование не выполнить никогда");
+        } else if (target.status === "draft") {
+            problems.push(owner + ": требуется \"" + name + "\", но она" +
+                " пока в черновиках - проект будет недоступен, пока" +
+                " черновик не построят");
+        }
+    }
+}
+
+/* Печать отчёта. Пустой список тоже печатаем - короткой строкой:
+   иначе "проверка не нашла проблем" не отличить от "проверка
+   вообще не запускалась" */
+function reportDataProblems(problems) {
+    if (problems.length === 0) {
+        console.info("buildings.json: проверка прошла, ошибок нет");
+        return;
+    }
+
+    console.groupCollapsed("buildings.json: проблем - " + problems.length);
+
+    for (const text of problems) {
+        console.warn("- " + text);
+    }
+
+    console.groupEnd();
+}
+
 /* Главная сборка: карточки в сетку + пересчёт сводок + анимация */
 function renderCamp(data) {
     allBuildings = Array.isArray(data.buildings) ? data.buildings : [];
+
+    /* Проверка данных */
+    reportDataProblems(validateCampData(data));
 
     grid.innerHTML = allBuildings
         .filter((b) => b.status !== "draft")
