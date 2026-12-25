@@ -1,0 +1,48 @@
+/* ================================================================
+   index.css - ГЛАВНАЯ СТРАНИЦА
+   Подключается после base.css и layout.css.
+
+   Статистика кампании и блоки вводного текста.
+   ================================================================ */
+
+/* ---------- Статистика ---------- */
+.statistics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 56px;
+    padding: 20px 24px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+.statistics__grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 30px 20px;
+}
+
+.statistics__item {
+    text-align: center;
+}
+
+.statistics__num {
+    display: block;
+    font-size: 44px;
+    line-height: 1.1;
+    color: var(--gold);
+}
+
+.statistics__label {
+    display: block;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+
+/* ---------- Адаптивность этой страницы ---------- */
+@media (max-width: 720px) {
+    .statistics__item {
+        justify-content: center;
+    }
+}

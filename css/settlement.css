@@ -1,0 +1,877 @@
+/* ================================================================
+   settlement.css - СТРАНИЦА "ПОСЕЛЕНИЕ"
+   Подключается после base.css, layout.css и components.css.
+
+   Самая насыщенная страница сайта. Блоки:
+     · camp-params       - панель "Ресурсы лагеря": склад, сводка
+                           по постройкам, параметры лагеря
+     · resource-chip     - чип одного ресурса (материалы/золото/…)
+     · bonuses-list      - плитки "Параметр +N" (в досье и в лагере)
+     · buildings-grid    - сетка карточек построек
+     · buildings-filter  - кнопки "Все / Построено / Проекты"
+     · card + building-card - карточка постройки (общая коробка
+                           из components.css + своя механика)
+     · card + log-card   - карточка журнала (изучение карты и др.)
+     · upgrade / unlock / gallery - свёрнутые блоки досье
+     · bonus-table       - таблицы эффектов и сводки
+     · projects-overview - "Что можно построить и улучшить"
+     · data-problems     - плашка об опечатках в данных
+     · camp-logs         - секция журналов целиком
+     · progress-bar      - полоска прогресса "5/15"
+
+   Классы состояний (is-open, is-closing, is-flipping, is-active,
+   is-zero, is-planned, is-ok, is-blocked, is-affordable, anim)
+   ставит и снимает js/settlement.js - см. примечание в base.css.
+   ================================================================ */
+
+/* ================================================================
+   ПАНЕЛЬ "РЕСУРСЫ ЛАГЕРЯ" И ПАРАМЕТРЫ
+   ================================================================ */
+
+.camp-params {
+    margin-bottom: 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 12px;
+}
+
+/* Сворачиваемая сводка по постройкам внутри панели */
+.camp-params__fold summary {
+    color: var(--gold);
+}
+
+/* Строка чипов склада: материалы, золото, заслуги */
+.camp-params__resources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.resource-chip {
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    padding: 4px 14px;
+}
+
+.resource-chip b {
+    color: var(--gold);
+}
+
+
+/* ================================================================
+   ПЛИТКИ "ПАРАМЕТР +N" (блок bonuses-list)
+   ================================================================ */
+
+/* В досье постройки - лента плиток; в "Параметрах лагеря" -
+   та же лента, растянутая сеткой (модификатор --camp) */
+.bonuses-list {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0 16px;
+    padding: 0;
+}
+
+.bonuses-list li {
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    padding: 2px 12px;
+    font-size: 0.85rem;
+}
+
+.bonuses-list b {
+    color: var(--gold);
+}
+
+.bonuses-list--camp {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 8px;
+}
+
+.bonuses-list--camp li {
+    font-size: 1rem;
+}
+
+/* Параметр, который пока никто не даёт: число приглушено */
+.is-zero b {
+    color: var(--text-muted);
+}
+
+
+/* ================================================================
+   СЕТКА ПОСТРОЕК
+   ================================================================ */
+
+.buildings-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 12px;
+}
+
+
+/* ================================================================
+   КАРТОЧКА ПОСТРОЙКИ: card + building-card
+   ================================================================ */
+
+/* Карточка постройки - сворачиваемая. Баннер прижимаем к краям,
+   поэтому внутренние отступы задаём шапке и досье по отдельности */
+details.card.building-card {
+    padding: 0;
+    margin-bottom: 0; /* вертикальные отступы в сетке делает gap */
+    overflow: hidden;
+}
+
+/* Открытая карточка */
+details.card.building-card[open] {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    column-gap: 20px;
+}
+
+details.card.building-card[open]:hover {
+    transform: none; /* раскрытой карточке подъём при наведении не нужен */
+}
+
+/* ---------- Шапка карточки: всегда видна, кликается, фокусируется ---------- */
+.card__header {
+    position: relative;
+    display: block;
+    padding: 0 16px 14px;
+    cursor: pointer;
+    list-style: none;
+}
+
+.card__header::-webkit-details-marker {
+    display: none;
+}
+
+/* Клавиатурная навигация */
+.card__header:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: -2px;
+    border-radius: 12px;
+}
+
+/* Баннер свёрнутой карточки */
+.card__banner {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    border-radius: 8px;
+    margin: 16px 0 10px;
+}
+
+.card__name {
+    margin: 0;
+    font-size: 1.15rem;
+    color: var(--amethyst-glow);
+}
+
+/* Строка меток: статус + вклад в параметры лагеря */
+.card__tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.card__tag {
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    padding: 2px 10px;
+    font-size: 0.8rem;
+}
+
+.card__tag b {
+    color: var(--gold);
+}
+
+/* Статус постройки красит бейдж (базовый вид - в components.css) */
+details.card.building-card[data-status="built"] .card__status {
+    border-color: var(--success);
+    color: var(--success);
+    background-color: color-mix(in srgb, var(--success) 15%, transparent);
+}
+
+details.card.building-card[data-status="project"] .card__status {
+    border-color: var(--gold);
+    color: var(--gold);
+    background-color: color-mix(in srgb, var(--gold) 15%, transparent);
+}
+
+/* Шеврон поверх баннера - тёмный кружок с треугольником */
+.card__header::after {
+    content: "▸";
+    position: absolute;
+    top: 22px;
+    right: 26px;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--bg-dark) 75%, transparent);
+    color: var(--gold);
+    font-size: 0.9rem;
+    line-height: 1;
+    transition: transform 0.25s;
+}
+
+.buildings-grid details[open] .card__header::after {
+    transform: rotate(90deg);
+}
+
+/* Карточка без баннера: шапка компактнее, шеврон прижимается
+   к верхушке, а не висит посередине строки имени */
+.card__header--no-banner {
+    padding-top: 12px;
+}
+
+.card__header--no-banner::after {
+    top: 10px;
+}
+
+/* Длинное имя в два ряда не подлезает под шеврон справа */
+.card__header--no-banner .card__name {
+    padding-right: 44px;
+}
+
+/* ---------- Досье (видно только у открытой карточки) ---------- */
+.card__body {
+    min-width: 0; /* разрешаем ужаться внутри Grid-колонки */
+}
+
+.card__body h4 {
+    margin: 6px 0;
+    font-size: 0.95rem;
+}
+
+/* Открытая карточка: шапка превращается в сайдбар с крупным баннером */
+details.card.building-card[open] > .card__header {
+    padding: 16px;
+}
+
+details.card.building-card[open] .card__banner {
+    height: auto;
+    aspect-ratio: auto;
+    margin: 0 0 12px;
+}
+
+/* Отступы живут на внутреннем слое: клип-обёртка .card__body
+   обязана уметь сжиматься в строгий ноль */
+details.card.building-card[open] .card__dossier {
+    padding: 16px 16px 16px 0;
+}
+
+/* ---------- Плавное раскрытие досье (постройки и журналы) ---------- */
+/* Одинаковые правила для обеих секций: обе живут в одной воронке
+   анимации. Трек 0fr -> 1fr побеждает "высоту до auto" */
+.card__reveal {
+    display: grid;
+}
+
+.buildings-grid.anim .card__reveal,
+.camp-logs__list.anim .card__reveal {
+    grid-template-rows: 0fr;
+    /* Сворачиваем быстрее, чем раскрываем: в хвосте анимации
+    карточка уже "висит" на высоте сайдбара с баннером, и
+    затянутый хвост выглядит как зависание */
+    transition: grid-template-rows 0.3s ease;
+}
+
+.buildings-grid.anim .card__reveal.is-open,
+.camp-logs__list.anim .card__reveal.is-open {
+    grid-template-rows: 1fr;
+    transition-duration: 0.45s;
+}
+
+.card__reveal > .card__body {
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* ---------- Диагональное раскрытие (FLIP) ---------- */
+.buildings-grid.is-flipping {
+    /* Сворачивающаяся карточка временно шире своей ячейки и выходит
+       за правый край. clip, в отличие от hidden, не создаёт полосу
+       прокрутки; по вертикали ничего не режется - сочетание
+       "clip + visible" допустимо */
+    overflow-x: clip;
+}
+
+.buildings-grid.is-flipping details.card.building-card {
+    position: relative;
+    align-self: start;
+}
+
+/* Летящая карточка поверх остальных: её досье наезжает на
+   соседей, съезжающих вверх */
+.buildings-grid.is-flipping details.card.building-card[open],
+.buildings-grid.is-flipping details.card.building-card.is-closing {
+    z-index: 2;
+}
+
+/* Сворачивание: карточка возвращается в свою ячейку сразу, не
+   дожидаясь снятия [open] в конце анимации */
+details.card.building-card[open].is-closing {
+    grid-column: auto;
+}
+
+
+/* ================================================================
+   ВЛОЖЕННЫЕ БЛОКИ ДОСЬЕ: улучшения, "Открывает", примечания,
+   справочная картинка, галереи
+   ================================================================ */
+
+/* Улучшения постройки */
+.upgrade {
+    margin-top: 12px;
+    padding: 8px 12px;
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.upgrade summary {
+    cursor: pointer;
+    color: var(--gold);
+    font-weight: bold;
+}
+
+.upgrade ul {
+    margin: 8px 0 0;
+    padding-left: 20px
+}
+
+.upgrade ul b {
+    color: var(--text-muted);
+}
+
+.upgrade[data-status="built"] ul b {
+    color: var(--gold);
+}
+
+/* Блок "Открывает": варианты обучения, зачарования,
+   решения, снаряжение. Свёрнутые карточки - как улучшения,
+   тип приглушён, имя - золотым */
+.unlock {
+    margin-top: 12px;
+    padding: 8px 12px;
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.unlock summary {
+    cursor: pointer;
+    color: var(--gold);
+    font-weight: bold;
+}
+
+.unlock__kind {
+    color: var(--text-muted);
+    font-weight: normal;
+}
+
+.unlock ul {
+    margin: 8px 0 0;
+    padding-left: 20px;
+}
+
+.unlock ul b {
+    color: var(--gold);
+}
+
+/* Примечания к досье: свободный текст из комментариев
+   к топику постройки; числа со знаком - золотым */
+.card__notes {
+    margin: 8px 0 0;
+    padding-left: 20px;
+}
+
+.card__notes li {
+    margin-bottom: 4px;
+}
+
+.card__notes li::marker {
+    color: var(--gold);
+}
+
+.card__notes b {
+    color: var(--gold);
+}
+
+/* Вторая картинка шапки - справочная (листовка, свиток).
+   Видна только в раскрытой карточке, под баннером: шапка
+   открытой карточки - это сайдбар, справка встаёт под основной
+   картинкой. Свёрнутый фронт карточки остаётся чистым */
+.card__reference,
+.card__caption {
+    display: none;
+}
+
+details.card.building-card[open] .card__reference {
+    display: block;
+    margin: 0 0 4px;
+}
+
+details.card.building-card[open] .card__caption {
+    display: block;
+    margin: 0 0 12px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+/* Галереи скриншотов в досье постройки */
+.gallery {
+    margin-top: 12px;
+    padding: 8px 12px;
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.gallery summary {
+    cursor: pointer;
+    color: var(--gold);
+    font-weight: bold;
+}
+
+.gallery__count {
+    color: var(--text-muted);
+    font-weight: normal;
+    font-size: 0.85em;
+}
+
+.gallery__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+}
+
+/* Миниатюры обрезаем по высоте, поэтому загрузка картинок не
+   меняет раскладку - это важно для анимации раскрытия */
+.gallery__item {
+    display: block;
+}
+
+.gallery__item img {
+    width: 100%;
+    height: 100px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    transition: border-color 0.2s, transform 0.2s;
+}
+
+.gallery__item:hover img {
+    border-color: var(--gold);
+    transform: translateY(-2px);
+}
+
+.gallery__caption {
+    display: block;
+    margin-top: 3px;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+
+/* ================================================================
+   ОБЗОР "ЧТО МОЖНО ПОСТРОИТЬ И УЛУЧШИТЬ" (projects-overview)
+   ================================================================ */
+
+.projects-overview {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.projects-overview__row {
+    border-left: 3px solid var(--border);
+    border-radius: 0 8px 8px 0;
+    padding: 8px 14px;
+    background-color: var(--bg-elevated);
+}
+
+.projects-overview__row.is-ok {
+    border-left-color: var(--success);
+}
+
+.projects-overview__row.is-blocked {
+    border-left-color: var(--danger);
+}
+
+.projects-overview__name {
+    margin: 0;
+    font-weight: bold;
+}
+
+.projects-overview__owner {
+    color: var(--text-muted);
+    font-weight: normal;
+}
+
+.projects-overview__verdict {
+    margin: 4px 0 0;
+}
+
+.projects-overview__row.is-ok .projects-overview__verdict,
+.projects-overview__verdict.is-ok {
+    color: var(--success);
+}
+
+.projects-overview__row.is-blocked .projects-overview__verdict,
+.projects-overview__verdict.is-blocked {
+    color: var(--danger);
+}
+
+.projects-overview__ready {
+    color: var(--success);
+}
+
+/* Свёрнутый список проектов. Плитки нужны по делу ("что строим
+   дальше?"), а отталкивать постройки вниз им незачем: счётчики
+   видны в заголовке даже свёрнутым */
+.projects-overview__fold {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background-color: var(--bg-card);
+    padding: 12px 16px;
+}
+
+.projects-overview__fold summary {
+    cursor: pointer;
+    color: var(--gold);
+    font-weight: bold;
+}
+
+.projects-overview__fold summary::marker {
+    color: var(--gold);
+}
+
+.projects-overview__body {
+    padding-top: 10px;
+}
+
+
+/* ================================================================
+   ФИЛЬТРЫ КАРТОЧЕК (buildings-filter)
+   ================================================================ */
+
+.buildings-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0;
+}
+
+.buildings-filter__btn {
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    padding: 4px 16px;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 0.25s, color 0.25s;
+}
+
+.buildings-filter__btn:hover {
+    border-color: var(--amethyst-glow);
+}
+
+.buildings-filter__btn.is-active {
+    border-color: var(--amethyst-glow);
+    color: var(--amethyst-glow);
+}
+
+/* Скрытие карточек фильтром. Задаём атрибутом hidden, а не
+   классом: для <details> это штатный способ. Важно: у ОТКРЫТОЙ
+   карточки в CSS стоит display: grid, который перебивает
+   браузерное скрытие [hidden] - поэтому правило ниже нужно */
+details.card.building-card[hidden] {
+    display: none;
+}
+
+
+/* ================================================================
+   ПЛАШКА ОБ ОПЕЧАТКАХ В ДАННЫХ (data-problems)
+   ================================================================ */
+
+/* Видна только когда проверка данных что-то нашла - обычно
+   её нет вовсе */
+.data-problems {
+    margin: 12px 0;
+    padding: 10px 14px;
+    border: 1px solid var(--danger);
+    border-left-width: 3px;
+    border-radius: 0 8px 8px 0;
+    background-color: color-mix(in srgb, var(--danger) 10%, transparent);
+    font-size: 0.9rem;
+}
+
+
+/* ================================================================
+   ПЛАНОВЫЕ ПАРАМЕТРЫ ПРОЕКТОВ
+   ================================================================ */
+
+/* У проектов бонусы ещё не работают: числа не золотые,
+   а приглушённые, рамка плиток пунктиром - "как только
+   построят, станет как у всех". Тот же смысл у тегов
+   на шапке карточки проекта */
+details.card.building-card[data-status="project"] .card__tag {
+    border-style: dashed;
+}
+
+details.card.building-card[data-status="project"] .card__tag b {
+    color: var(--text-muted);
+}
+
+.bonuses-list.is-planned li {
+    border-style: dashed;
+}
+
+.bonuses-list.is-planned b {
+    color: var(--text-muted);
+}
+
+/* Карточка доступного проекта подсвечена зелёной рамкой */
+.card.building-card.is-affordable {
+    border-color: var(--success);
+}
+
+
+/* ================================================================
+   ЖУРНАЛЫ (data/logs.json): card + log-card
+   ================================================================ */
+
+/* Карточки журналов - стопкой в своей секции. Разметка
+   повторяет карточку постройки - та же воронка кликов, Esc,
+   FLIP и адресов, - но журнал не переезжает на всю строку
+   сетки: он и так один на всю ширину секции */
+.camp-logs {
+    margin-top: 16px;
+}
+
+.camp-logs__list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+details.card.log-card {
+    padding: 0;
+    margin-bottom: 0;
+    overflow: hidden;
+}
+
+details.card.log-card[open]:hover {
+    transform: none;
+}
+
+/* Баннер журнала - карта региона или другая обложка топика.
+   Свёрнутый фронт режет её до 16/10, как у построек; раскрытый
+   журнал показывает карту целиком и крупно - весь смысл топика
+   "изучение карты" в ней */
+details.card.log-card[open] > .card__header {
+    padding: 16px;
+}
+
+details.card.log-card[open] .card__banner {
+    height: auto;
+    aspect-ratio: auto;
+    margin: 0 0 12px;
+}
+
+.camp-logs__list details[open] .card__header::after {
+    transform: rotate(90deg);
+}
+
+details.card.log-card .card__dossier {
+    padding: 0 16px 16px;
+}
+
+/* Бейдж "журнал" - аметистовый вариант базового бейджа */
+.card__status--log {
+    border-color: var(--amethyst);
+    color: var(--amethyst-glow);
+    background-color: color-mix(in srgb, var(--amethyst) 15%, transparent);
+}
+
+/* Таблица текущего статуса: регион и автор - обычным цветом,
+   золотым - только прогресс (в bonus-table все ячейки золотые,
+   поэтому перебиваем с большей специфичностью) */
+.bonus-table.bonus-table--log td {
+    color: var(--text);
+}
+
+.bonus-table.bonus-table--log td b {
+    color: var(--gold);
+}
+
+/* Полоска прогресса "5/15" */
+.progress-bar {
+    display: inline-block;
+    vertical-align: middle;
+    width: 72px;
+    height: 8px;
+    margin-right: 8px;
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    background-color: var(--bg-elevated);
+    overflow: hidden;
+}
+
+.progress-bar__fill {
+    display: block;
+    height: 100%;
+    border-radius: 100vh;
+    background: linear-gradient(90deg, var(--amethyst), var(--amethyst-glow));
+}
+
+/* История журнала - вложенный свёрнутый список */
+.log-card__history {
+    margin-top: 12px;
+}
+
+.log-card__history summary {
+    cursor: pointer;
+    color: var(--gold);
+    font-weight: bold;
+}
+
+.log-card__entries {
+    margin: 8px 0 0;
+    padding-left: 20px;
+    font-size: 0.9rem;
+}
+
+.log-card__entries li {
+    margin-bottom: 4px;
+}
+
+.log-card__entries li::marker {
+    color: var(--amethyst);
+}
+
+.log-card__entries .log-card__date {
+    color: var(--gold);
+}
+
+.log-card__entries .log-card__author {
+    color: var(--text-muted);
+}
+
+.log-card__entries b {
+    color: var(--gold);
+}
+
+
+/* ================================================================
+   ТАБЛИЦЫ (блок bonus-table)
+   ================================================================ */
+
+.bonus-table {
+    width: 100%;
+    margin: 8px 0 16px;
+    font-size: 0.9rem;
+}
+
+/* Обёртка для широких таблиц: на узких экранах таблица эффектов
+   (4 колонки, ~480px минимум) прокручивается внутри карточки,
+   а не распирает страницу */
+.table-scroll {
+    overflow-x: auto;
+}
+
+.bonus-table th,
+.bonus-table td {
+    padding: 6px 8px;
+    color: var(--gold);
+    border-bottom: 2px solid var(--gold);
+}
+
+.bonus-table thead th {
+    border-top: 2px solid var(--gold);
+    background-color: var(--bg-elevated);
+}
+
+/* Сводная таблица параметров: колонка "Итого" - жирным золотым */
+.bonus-table.bonus-table--summary td:last-child {
+    color: var(--gold);
+    font-weight: bold;
+}
+
+
+/* ================================================================
+   ВИД АВАНПОСТА - картинка-герой страницы
+   ================================================================ */
+
+figure.settlement img {
+    width: 75%;
+    max-width: 700px;
+    margin: 0 auto;
+    border-radius: 12px;
+}
+
+
+/* ================================================================
+   АДАПТИВНОСТЬ ЭТОЙ СТРАНИЦЫ
+   ================================================================ */
+
+/* Планшет и телефон (до 720px) */
+@media (max-width: 720px) {
+
+    /* Открытая карточка постройки - в одну колонку: широкое досье
+       не помещается рядом с баннером-сайдбаром */
+    details.card.building-card[open] {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    details.card.building-card[open] .card__dossier {
+        padding: 0 16px 16px;
+    }
+}
+
+/* Телефон (до 560px): компактнее заголовок. Высоту баннера
+   не трогаем - aspect-ratio сам подстраивается под ширину */
+@media (max-width: 560px) {
+    .card__name {
+        font-size: 1.05rem;
+    }
+}
+
+/* Отключение движения для пользователей с данной настройкой */
+@media (prefers-reduced-motion: reduce) {
+
+    .card__header::after {
+        transition: none;
+    }
+
+    .gallery__item img {
+        transition: none;
+    }
+
+    .gallery__item:hover img {
+        transform: none;
+    }
+
+    .buildings-grid.anim .card__reveal,
+    .camp-logs__list.anim .card__reveal {
+        transition: none;
+    }
+}

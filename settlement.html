@@ -4,7 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Аметистовый дозор — Поселение</title>
-    <link rel="stylesheet" href="css/styles.css" />
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/layout.css" />
+    <link rel="stylesheet" href="css/components.css" />
+    <link rel="stylesheet" href="css/settlement.css" />
     <script src="js/settlement.js" defer></script>
   </head>
 
@@ -14,7 +17,7 @@
     </header>
     <nav class="main-nav">
       <a href="index.html">Главная</a>
-      <span class="current" aria-current="page">Поселение</span>
+      <span class="main-nav__current" aria-current="page">Поселение</span>
       <a href="characters.html">Дозорные</a>
       <a href="chronicle.html">Хроника</a>
       <a href="lore.html">Лор</a>
@@ -40,18 +43,18 @@
           Склад аванпоста. Запасы обновляет ГМ.
         </p>
         <!-- Запасные числа — для посетителей без JavaScript; скрипт
-             заменяет их значениями из resources.json -->
-        <p class="camp-resources">
+             заменяет их значениями из data/resources.json -->
+        <p class="camp-params__resources">
           <span class="resource-chip" data-resource="materials">материалы: <b>4500</b></span>
           <span class="resource-chip" data-resource="gold">золото: <b>2000</b></span>
           <span class="resource-chip" data-resource="merit">заслуги: <b>0</b></span>
-          <span class="resource-chip resource-date" hidden>запасы на <b></b></span>
+          <span class="resource-chip resource-chip--date" hidden>запасы на <b></b></span>
         </p>
 
         <h2>Сводка по постройкам</h2>
-        <details class="camp-buildings-params">
+        <details class="camp-params__fold">
           <summary>Показать / скрыть</summary>
-          <!-- Таблицу строит settlement.js из buildings.json:
+          <!-- Таблицу строит settlement.js из data/buildings.json:
                колонки - построенные здания, строки - параметры,
                "Итого" - сумма по строке -->
           <div id="camp-summary"></div>
@@ -65,19 +68,19 @@
              ПОСТРОЕННЫХ улучшений. Запасные числа ниже -
              для посетителей без JavaScript, их приходится обновлять
              руками. data-param - ключ, по которому скрипт находит строку -->
-        <ul class="building-bonuses camp-bonuses">
-          <li data-param="Производство">Производство <b>+1</b></li>
-          <li data-param="Торговля" class="is-zero">Торговля <b>0</b></li>
-          <li data-param="Достаток" class="is-zero">Достаток <b>0</b></li>
+        <ul class="bonuses-list bonuses-list--camp">
+          <li data-param="Производство">Производство <b>+3</b></li>
+          <li data-param="Торговля">Торговля <b>+2</b></li>
+          <li data-param="Достаток">Достаток <b>+2</b></li>
           <li data-param="Отдых">Отдых <b>+3</b></li>
           <li data-param="Военное дело">Военное дело <b>+3</b></li>
           <li data-param="Образование" class="is-zero">Образование <b>0</b></li>
           <li data-param="Медицина" class="is-zero">Медицина <b>0</b></li>
-          <li data-param="Здоровье" class="is-zero">Здоровье <b>0</b></li>
+          <li data-param="Здоровье">Здоровье <b>+1</b></li>
           <li data-param="Порядок">Порядок <b>+1</b></li>
           <li data-param="Развитие" class="is-zero">Развитие <b>0</b></li>
           <li data-param="Культура" class="is-zero">Культура <b>0</b></li>
-          <li data-param="Вера" class="is-zero">Вера <b>0</b></li>
+          <li data-param="Вера">Вера <b>+1</b></li>
         </ul>
       </section>
 
@@ -89,8 +92,8 @@
         </p>
         <noscript>
           <p class="meta-info">
-            Обзор проектов собирает скрипт из buildings.json
-            и resources.json - включи JavaScript, чтобы его увидеть.
+            Обзор проектов собирает скрипт из data/buildings.json
+            и data/resources.json - включи JavaScript, чтобы его увидеть.
           </p>
         </noscript>
         <!-- Обзор строит settlement.js: свёрнутый список проектов
@@ -108,22 +111,23 @@
         </p>
         <noscript>
           <p class="meta-info">
-            Карточки построек собирает скрипт из файла buildings.json —
+            Карточки построек собирает скрипт из файла data/buildings.json —
             включи JavaScript, чтобы их увидеть.
           </p>
         </noscript>
-        <!-- Плашка об опечатках в buildings.json. Появляется, только когда проверка что-то нашла; без JavaScript не видна -->
+        <!-- Плашка об опечатках в data/buildings.json. Появляется, только
+             когда проверка что-то нашла; без JavaScript не видна -->
         <div id="data-problems" class="data-problems" hidden></div>
         <!-- Фильтры карточек. Активная кнопка подсвечена -->
         <div class="buildings-filter" role="group" aria-label="Фильтр построек">
-          <button type="button" class="filter-btn is-active" data-filter="all" aria-pressed="true">Все</button>
-          <button type="button" class="filter-btn" data-filter="built" aria-pressed="false">Построено</button>
-          <button type="button" class="filter-btn" data-filter="project" aria-pressed="false">Проекты</button>
+          <button type="button" class="buildings-filter__btn is-active" data-filter="all" aria-pressed="true">Все</button>
+          <button type="button" class="buildings-filter__btn" data-filter="built" aria-pressed="false">Построено</button>
+          <button type="button" class="buildings-filter__btn" data-filter="project" aria-pressed="false">Проекты</button>
         </div>
-        <!-- Карточки генерирует settlement.js. Разметка
-             одной карточки - та же, что была написана руками на
-             этапе 0: details.card.building > summary.building-header
-             + .building-reveal > .building-body > .building-dossier -->
+        <!-- Карточки генерирует settlement.js. Разметка одной карточки:
+             details.card.building-card > summary.card__header
+             + .card__reveal > .card__body > .card__dossier.
+             Журналы устроены так же: details.card.log-card -->
         <div class="buildings-grid"></div>
       </section>
 
@@ -131,17 +135,17 @@
         <h2>Журналы</h2>
         <p class="meta-info">
           Записи, которые ведутся не по постройкам: например, изучение
-          карты региона. Карточки собираются из logs.json.
+          карты региона.
         </p>
         <noscript>
           <p class="meta-info">
-            Журналы собирает скрипт из файла logs.json — включи
+            Журналы собирает скрипт из файла data/logs.json — включи
             JavaScript, чтобы их увидеть.
           </p>
         </noscript>
-        <!-- Пока logs.json не загрузился или в нём пусто, секция
+        <!-- Пока data/logs.json не загрузился или в нём пусто, секция
              спрятана целиком (атрибут hidden снимает settlement.js) -->
-        <div class="logs-list"></div>
+        <div class="camp-logs__list"></div>
       </section>
     </main>
 

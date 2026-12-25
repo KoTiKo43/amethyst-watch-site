@@ -1,0 +1,221 @@
+/* ================================================================
+   base.css - ФУНДАМЕНТ, ОБЩИЙ ДЛЯ ВСЕХ СТРАНИЦ
+   Подключается первой на каждой странице.
+
+   Здесь живут: сброс стилей, палитра (переменные), типографика,
+   ссылки, картинки и подписи к ним, утилиты выравнивания и
+   общая анимация появления. Всё, что не зависит от конкретной
+   страницы или блока.
+
+   Структура CSS-пакета сайта (порядок подключения важен):
+     1. css/base.css        - этот файл
+     2. css/layout.css      - каркас страницы: шапка, меню, футер
+     3. css/components.css  - общие блоки: card, meta-line, бейджи
+     4. css/<страница>.css  - стили конкретной страницы:
+        settlement.css, characters.css, index.css,
+        join.css, chronicle.css (lore.html хватает первых двух)
+
+   Именование классов - БЭМ: блок__элемент--модификатор.
+   Исключение (осознанное): классы состояний с префиксом is-
+   (is-open, is-active, is-zero...) ставит и снимает JavaScript
+   в реальном времени - они читаются как «живые» флаги и БЭМ-
+   модификаторами не притворяются.
+   ================================================================ */
+
+/* ---------- Сброс ---------- */
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+/* Ни одна картинка не шире своего контейнера */
+img {
+    max-width: 100%;
+    height: auto;
+}
+
+
+/* ---------- Палитра проекта ---------- */
+:root {
+    color-scheme: dark;
+    --bg-dark: rgb(23, 16, 43);
+    --bg-card: rgb(36, 26, 63);
+    --bg-elevated: rgb(46, 34, 73);
+    --amethyst: rgb(157, 107, 206);
+    --amethyst-glow: rgb(201, 168, 240);
+    --gold: rgb(217, 178, 76);
+    --text: rgb(219, 213, 231);
+    --text-muted: rgb(156, 143, 196);
+    --border: rgb(58, 43, 94);
+    --danger: rgb(194, 91, 91);
+    --success: rgb(95, 174, 127);
+    --glow: rgb(221, 127, 245);
+    --glow-soft: color-mix(in srgb, var(--glow) 50%, transparent);
+    --shadow-card: color-mix(in srgb, var(--amethyst) 35%, transparent);
+    --shadow-strong: color-mix(in srgb, var(--amethyst) 50%, transparent);
+}
+
+
+/* ---------- Тело страницы и типографика ---------- */
+body {
+    font-family: 'Segoe UI', system-ui, Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
+    color: var(--text);
+    background-color: var(--bg-dark);
+}
+
+h1,
+h2,
+h3,
+h4 {
+    font-family: Georgia, 'Times New Roman', serif;
+    letter-spacing: 0.5px;
+    font-weight: bold;
+}
+
+h1 {
+    font-size: 34px;
+    margin-bottom: 16px;
+    color: var(--amethyst-glow);
+}
+
+h2 {
+    font-size: 26px;
+    margin-bottom: 16px;
+    color: var(--text);
+}
+
+h3 {
+    font-size: 20px;
+    color: var(--text);
+}
+
+h4 {
+    font-size: 16px;
+    color: var(--text);
+}
+
+
+/* ---------- Ссылки и фокус с клавиатуры ---------- */
+a {
+    color: var(--amethyst);
+}
+
+a:hover {
+    color: var(--amethyst-glow);
+}
+
+a:focus-visible,
+summary:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+}
+
+
+/* ---------- Картинки: figure, подписи, обтекание ---------- */
+figure {
+    margin: 0;
+}
+
+figure img {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+/* Подпись к картинке */
+figcaption {
+    text-align: center;
+    font-size: 0.9em;
+    color: var(--text);
+    margin-top: 5px;
+}
+
+figure.align-right {
+    float: right;
+    width: 25%;
+    margin-left: 20px;
+    margin-bottom: 10px;
+    max-width: 300px;
+}
+
+figure.align-left {
+    float: left;
+    width: 25%;
+    margin-right: 20px;
+    margin-bottom: 10px;
+    max-width: 300px;
+}
+
+/* Рамка эмблемы Аметистовый дозор */
+img.blurred-border-amethyst {
+    box-shadow: 0 0 12px 2px var(--glow-soft);
+    border-radius: 8px;
+}
+
+
+/* ---------- Мелкие подписи и мета-информация ---------- */
+.meta-info {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+
+/* ---------- Утилиты ---------- */
+/* Выравнивание в ячейках таблиц (требование задания) */
+.ta-l {
+    text-align: left;
+}
+
+.ta-c {
+    text-align: center;
+}
+
+.ta-r {
+    text-align: right;
+}
+
+/* Только для скринридеров */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+
+/* ---------- Общая анимация появления ---------- */
+/* Плавный подъём блока при загрузке. Пользуются страницы
+   «Вступление» (группы формы) и «Хроника» (правила и карточки) */
+@keyframes fade-up {
+    from {
+        opacity: 0;
+        transform: translateY(18px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+
+/* ---------- Адаптивность этого файла ---------- */
+@media (max-width: 720px) {
+
+    figure.align-right,
+    figure.align-left {
+        float: none;
+        width: 100%;
+        max-width: 300px;
+        margin: 0 auto 16px;
+    }
+}
