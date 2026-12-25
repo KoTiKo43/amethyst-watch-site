@@ -1,0 +1,129 @@
+/* ================================================================
+   characters.css - СТРАНИЦА "ДОЗОРНЫЕ"
+   Подключается после base.css, layout.css и components.css.
+
+   Досье персонажей: разворачиваемые карточки card + char-card.
+   Общая коробка (.card) и бейдж статуса (.card__status) живут
+   в components.css, строка фактов - блок meta-line оттуда же.
+   ================================================================ */
+
+/* ---------- Шапка досье: портрет, имя, статус ---------- */
+.char-card__face {
+    display: flex;
+    align-items: center;
+    list-style: none;
+    cursor: pointer;
+    gap: 16px;
+}
+
+.char-card__face::-webkit-details-marker {
+    display: none;
+    /* старые Safari рисуют свой треугольник */
+}
+
+.char-card__face h3 {
+    margin: 0;
+}
+
+/* Бейдж статуса прижат к правому краю шапки */
+.char-card__face .card__status {
+    margin-left: auto;
+}
+
+.char-card__face::after {
+    content: "▸";
+    color: var(--gold);
+    margin-left: 8px;
+    font-size: 1.5rem;
+    transition: transform 0.2s;
+}
+
+.char-card details[open] .char-card__face::after {
+    transform: rotate(90deg);
+}
+
+.char-card__face:hover h3 {
+    color: var(--gold);
+}
+
+.char-card__portrait {
+    flex: 0 0 auto;
+    width: 15%;
+    border-radius: 20px;
+    object-fit: cover;
+    border: 1px solid var(--border);
+}
+
+/* Подпись под именем: раса, класс */
+.char-card__sub {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: normal;
+    color: var(--text-muted);
+}
+
+
+/* ---------- Тело досье ---------- */
+.char-card__body {
+    max-width: 75ch;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+}
+
+.char-card__body h4 {
+    margin: 16px 0 8px;
+}
+
+.char-card__body p,
+.char-card__body ul {
+    margin-top: 6px;
+}
+
+.char-card__body blockquote {
+    margin: 16px 0 0;
+    padding: 4px 0 4px 16px;
+    border-left: 3px solid var(--gold);
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+/* Строка фактов (блок meta-line из components.css). Здесь у неё
+   привычный отступ абзаца - как был у прежней char-meta */
+.char-card__body .meta-line {
+    margin: 1em 0;
+}
+
+
+/* ---------- Статусы дозорных (бейджи) ---------- */
+/* Готов к игре - зелёный */
+.card__status--signed {
+    color: var(--success);
+    border-color: var(--success);
+}
+
+/* Заявка в работе - приглушённый */
+.card__status--draft {
+    color: var(--text-muted);
+    border-color: var(--text-muted);
+}
+
+
+/* ---------- Якорь досье ---------- */
+/* Ссылка на досье не прячется под шапкой */
+#deekonus {
+    scroll-margin-top: 90px;
+}
+
+
+/* ---------- Адаптивность этой страницы ---------- */
+@media (prefers-reduced-motion: reduce) {
+
+    .char-card__face::after {
+        transition: none;
+    }
+
+    .char-card details[open] .char-card__face::after {
+        transform: none;
+    }
+}

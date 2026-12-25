@@ -1,0 +1,420 @@
+/* ================================================================
+   join.css - СТРАНИЦА "ВСТУПЛЕНИЕ" (форма заявки)
+   Подключается после base.css и layout.css.
+
+   Герой с парящей эмблемой и форма заявки application-form.
+   Общая анимация появления fade-up - в base.css.
+   ================================================================ */
+
+/* ---------- Парящая эмблема ---------- */
+@keyframes icon-float {
+
+    0%, 100% {
+        transform: translateY(0) rotate(-2deg);
+        box-shadow:
+            0 0 10px color-mix(in srgb, var(--amethyst) 70%, transparent),
+            0 0 20px var(--bg-elevated);
+    }
+
+    50% {
+        transform: translateY(-14px) rotate(2deg);
+        box-shadow:
+            0 0 18px var(--amethyst-glow),
+            0 0 36px var(--glow-soft);
+    }
+}
+
+.join-hero {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    flex-wrap: wrap;
+    margin-bottom: 24px;
+}
+
+.join-hero__icon {
+    width: 160px;
+    border-radius: 50%;
+    animation: icon-float 4s ease-in-out infinite
+}
+
+.join-hero__text {
+    flex: 1 1 320px;
+}
+
+.join-hero__text p {
+    color: var(--text-muted);
+}
+
+
+/* ---------- Бегущий блеск по кнопке отправки ---------- */
+@keyframes shimmer-slide {
+    0% {
+        background-position: -200% 50%;
+    }
+
+    100% {
+        background-position: 200% 50%;
+    }
+}
+
+
+/* ---------- Форма заявки ---------- */
+.application-form {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.application-form__group {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background-color: var(--bg-card);
+    animation: fade-up 0.5s ease-out both;
+}
+
+/* Каскадное появление групп формы */
+.application-form__group:nth-of-type(2) {
+    animation-delay: 0.12s;
+}
+
+.application-form__group:nth-of-type(3) {
+    animation-delay: 0.24s;
+}
+
+.application-form__group:nth-of-type(4) {
+    animation-delay: 0.36s;
+}
+
+.application-form__legend {
+    position: absolute;
+    top: 0;
+    transform: translateY(-50%);
+    color: var(--amethyst-glow);
+    font-size: 1.1em;
+    font-weight: 600;
+    line-height: 1.4;
+    padding: 2px 14px;
+    margin-left: 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background-color: var(--bg-dark);
+}
+
+.application-form__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.application-form__field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1 1 120px;
+}
+
+.application-form__label {
+    color: var(--amethyst-glow);
+    font-weight: 600;
+    font-size: 0.95em;
+}
+
+.application-form__input,
+.application-form__select,
+.application-form__textarea {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background-color: var(--bg-elevated);
+    color: var(--text);
+    font: inherit;
+}
+
+.application-form__select {
+    appearance: none;
+}
+
+.application-form__textarea {
+    resize: vertical;
+    min-height: 110px;
+}
+
+.application-form__input::placeholder {
+    color: var(--text-muted);
+    opacity: 0.7;
+}
+
+/* Состояния полей */
+.application-form__input:focus-visible,
+.application-form__textarea:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 1px;
+    border-color: var(--amethyst);
+}
+
+/* Списки */
+.application-form__select {
+    appearance: none;
+    padding-right: 38px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23d9b24c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+    cursor: pointer;
+}
+
+.application-form__select:focus-visible {
+    outline: none;
+    border-color: var(--amethyst);
+    box-shadow: 0 0 0 3px var(--shadow-card);
+}
+
+/* Варианты в открытом списке */
+.application-form__select option {
+    background-color: var(--bg-elevated);
+    color: var(--text);
+}
+
+.application-form__select option:checked {
+    background-color: var(--bg-card);
+    color: var(--gold);
+}
+
+/* Подкласс до выбора класса: заблокированное поле приглушено */
+.application-form__select:disabled {
+    cursor: not-allowed;
+    color: var(--text-muted);
+    opacity: 0.6;
+}
+
+.application-form__input:user-invalid,
+.application-form__select:user-invalid,
+.application-form__textarea:user-invalid {
+    border-color: var(--danger);
+}
+
+.application-form__radio-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+}
+
+.application-form__radio-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+}
+
+/* Радиокнопки и галочки */
+.application-form__input[type="radio"],
+.application-form__input[type="checkbox"] {
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    flex: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background-color: var(--bg-elevated);
+    cursor: pointer;
+    transition: border-color 0.2s ease-out,
+        background-color 0.2s ease-out,
+        box-shadow 0.2s ease-out,
+        transform 0.15s ease-out;
+}
+
+/* Радиокнопка круглая: перекрывает радиус из общего правила */
+.application-form__input[type="radio"] {
+    border-radius: 50%;
+}
+
+.application-form__input[type="radio"]:hover,
+.application-form__input[type="checkbox"]:hover {
+    border-color: var(--amethyst);
+}
+
+.application-form__input[type="radio"]:active,
+.application-form__input[type="checkbox"]:active {
+    transform: scale(0.92);
+}
+
+/* Отмеченная галочка */
+.application-form__input[type="checkbox"]:checked {
+    border-color: var(--amethyst);
+    background-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath d='M1 5.5 4.5 9 11 1.5' fill='none' stroke='%23d9b24c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+        linear-gradient(135deg, var(--amethyst), var(--glow));
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 11px 9px, 100% 100%;
+    box-shadow: 0 0 8px var(--shadow-card);
+}
+
+/* Отмеченная радиокнопка */
+.application-form__input[type="radio"]:checked {
+    border-color: var(--amethyst);
+    background-image: radial-gradient(circle,
+        var(--gold) 0 4px, transparent 4.5px);
+    box-shadow: 0 0 8px var(--shadow-card);
+}
+
+.application-form__input[type="radio"]:user-invalid,
+.application-form__input[type="checkbox"]:user-invalid {
+    border-color: var(--danger);
+}
+
+.application-form__consent .application-form__input[type="checkbox"] {
+    margin-top: 3px;
+}
+
+/* Ползунок */
+.application-form__input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 8px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    background: linear-gradient(to right,
+            var(--amethyst) var(--fill, 14%),
+            var(--bg-elevated) var(--fill, 14%));
+}
+
+.application-form__input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--amethyst-glow);
+    border: 2px solid var(--amethyst);
+    box-shadow: 0 0 10px var(--glow-soft);
+    cursor: pointer;
+}
+
+/* Firefox рисует трек отдельным псевдоэлементом */
+.application-form__input[type="range"]::-moz-range-track {
+    height: 8px;
+    border-radius: 100vh;
+    border: 1px solid var(--border);
+    background: linear-gradient(to right,
+            var(--amethyst) var(--fill, 14%),
+            var(--bg-elevated) var(--fill, 14%));
+}
+
+.application-form__input[type="range"]::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--amethyst-glow);
+    border: 2px solid var(--amethyst);
+    box-shadow: 0 0 10px var(--glow-soft);
+    cursor: pointer;
+}
+
+.application-form__input[type="range"]:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 4px var(--shadow-card);
+}
+
+.application-form__range-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.application-form__range-output {
+    color: var(--gold);
+    font-weight: 700;
+    min-width: 2ch;
+    text-align: center;
+}
+
+/* Согласие на обработку данных */
+.application-form__consent {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    color: var(--text-muted);
+}
+
+.application-form__submit {
+    align-self: flex-start;
+    padding: 12px 28px;
+    border: none;
+    border-radius: 8px;
+    background-image: linear-gradient(110deg,
+            var(--amethyst) 25%,
+            var(--glow) 50%,
+            var(--amethyst) 75%);
+    background-size: 200% 100%;
+    color: var(--bg-dark);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    animation: shimmer-slide 3.5s linear infinite;
+    transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+}
+
+.application-form__submit:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px var(--shadow-strong);
+}
+
+/* Статус отправки */
+.application-form__status {
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background-color: var(--bg-elevated);
+    color: var(--text);
+}
+
+.application-form__status--ok {
+    border-color: var(--success);
+    color: var(--success);
+}
+
+.application-form__status--error {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.application-form__hint {
+    color: var(--text-muted);
+    font-size: 0.85em;
+}
+
+/* Подсказки под полями: ошибка - красным, обычная
+   (счётчик символов) - приглушённым цветом базового правила */
+.application-form__hint--error {
+    color: var(--danger);
+}
+
+/* Кнопка "в полёте": POST ушёл - не жмём второй раз */
+.application-form__submit:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+
+/* ---------- Адаптивность этой страницы ---------- */
+@media (prefers-reduced-motion: reduce) {
+
+    .join-hero__icon,
+    .application-form__group,
+    .application-form__submit {
+        animation: none;
+    }
+
+    .application-form__submit:hover {
+        transform: none;
+    }
+}

@@ -3,9 +3,9 @@
 /* settlement.js - страница "Поселение". Две независимые части.
  *
  * ЧАСТЬ 1. ДАННЫЕ. Карточки построек, "Параметры
- * лагеря" и сводка собираются из buildings.json; ресурсы склада -
- * из resources.json (его ГМ правит одной строкой после сессии);
- * журналы (изучение карты региона и другие записи) - из logs.json;
+ * лагеря" и сводка собираются из data/buildings.json; ресурсы склада -
+ * из data/resources.json (его ГМ правит одной строкой после сессии);
+ * журналы (изучение карты региона и другие записи) - из data/logs.json;
  * обзор "Что можно построить и улучшить" и фильтры карточек -
  * тоже из данных. Новое здание - один блок в JSON, HTML не трогаем.
  * Черновики (status: "draft") на страницу не попадают - это образцы
@@ -19,20 +19,20 @@
  * сгенерированы из данных. */
 
 /* ================================================================
- * ЧАСТЬ 1. ДАННЫЕ: buildings.json -> карточки и сводки
+ * ЧАСТЬ 1. ДАННЫЕ: data/buildings.json -> карточки и сводки
  * ================================================================ */
 
-const BUILDINGS_URL = "buildings.json";
+const BUILDINGS_URL = "data/buildings.json";
 
 /* склад аванпоста. Отдельный маленький файл, чтобы ГМ
-   мог обновлять запасы, не открывая большой buildings.json */
-const RESOURCES_URL = "resources.json";
+   мог обновлять запасы, не открывая большой data/buildings.json */
+const RESOURCES_URL = "data/resources.json";
 
 /* Журналы - записи не про постройки: изучение карты региона,
    прогресс исследований и всё, что ГМ ведёт в формате
    "дата - кто - что". Файл необязательный: не загрузился -
    секция журналов остаётся спрятанной, страница работает дальше */
-const LOGS_URL = "logs.json";
+const LOGS_URL = "data/logs.json";
 
 /* Префикс id карточки журнала - аналог CARD_ID_PREFIX у построек:
    страхует адреса карточек разных видов от совпадения */
@@ -52,23 +52,23 @@ const KNOWN_STATUSES = new Set(["built", "project", "draft"]);
 const KNOWN_UPGRADE_STATUSES = new Set(["built", "project"]);
 
 const grid = document.querySelector(".buildings-grid");
-const campList = document.querySelector(".camp-bonuses");
+const campList = document.querySelector(".bonuses-list--camp");
 const summarySlot = document.getElementById("camp-summary");
 
 /* Список карточек журналов. Секции может не быть на странице -
    тогда logsList === null и весь код журналов молчит */
-const logsList = document.querySelector(".logs-list");
+const logsList = document.querySelector(".camp-logs__list");
 
 /* Все загруженные здания (включая черновики): их видит счётчик
    построек и проверки проектов */
 let allBuildings = [];
 
-/* Ресурсы склада из resources.json: null - файл не загрузился.
+/* Ресурсы склада из data/resources.json: null - файл не загрузился.
    Тогда страница работает, но проверка "хватает ли материалов"
    в обзоре проектов пропускается (запасы неизвестны) */
 let campResources = null;
 
-/* Журналы из logs.json: null - файла нет (или не загрузился),
+/* Журналы из data/logs.json: null - файла нет (или не загрузился),
    тогда секция журналов остаётся спрятанной */
 let campLogs = null;
 
@@ -152,7 +152,7 @@ function showLoadError(error) {
 }
 
 /* ================================================================
- * ПРОВЕРКА ДАННЫХ: отчёт ГМу об опечатках в buildings.json
+ * ПРОВЕРКА ДАННЫХ: отчёт ГМу об опечатках в data/buildings.json
  * ================================================================ */
 
 /* Проверка файла целиком. Возвращает { errors, notices }:
@@ -419,7 +419,7 @@ function checkRequirements(owner, requirements, byName, notices) {
         if (!target) {
             notices.push(owner + ": в требованиях указана постройка \"" +
                 name + "\", которой пока нет в файле. Если это не" +
-                " опечатка - добавь её блок в buildings.json, когда" +
+                " опечатка - добавь её блок в data/buildings.json, когда" +
                 " постройка появится в игре");
         } else if (target.status === "draft") {
             notices.push(owner + ": требуется \"" + name + "\", но она" +
@@ -461,11 +461,11 @@ function reportDataProblems(report) {
     }
 
     if (report.errors.length === 0 && report.notices.length === 0) {
-        console.info("buildings.json: проверка прошла, ошибок нет");
+        console.info("data/buildings.json: проверка прошла, ошибок нет");
         return;
     }
 
-    console.groupCollapsed("buildings.json: ошибок - " +
+    console.groupCollapsed("data/buildings.json: ошибок - " +
         report.errors.length + ", замечаний - " + report.notices.length);
 
     for (const text of report.errors) {
@@ -507,7 +507,7 @@ function renderCamp(data) {
     renderCampSummary(allBuildings, byParam);
     updateCampResources();     /* ресурсы склада */
     renderProjectsOverview();  /* обзор проектов */
-    renderLogs();              /* журналы (logs.json) */
+    renderLogs();              /* журналы (data/logs.json) */
     initBuildingsFilter();     /* фильтры карточек */
 
     openCardFromLocation();    /* досье по ссылке #имя-постройки */
@@ -527,26 +527,26 @@ function renderBuildingCard(b) {
     const built = b.status === "built";
 
     return `
-<details class="card building${affordable}" id="${CARD_ID_PREFIX}${cardSlug(b.name)}" data-status="${esc(b.status)}">
-  <summary class="building-header${b.image ? "" : " no-banner"}">
-    ${b.image ? '<img class="building-banner" src="' + esc(b.image) + '" alt="' + esc(b.imageAlt || "") + '" />' : ""}
+<details class="card building-card${affordable}" id="${CARD_ID_PREFIX}${cardSlug(b.name)}" data-status="${esc(b.status)}">
+  <summary class="card__header${b.image ? "" : " card__header--no-banner"}">
+    ${b.image ? '<img class="card__banner" src="' + esc(b.image) + '" alt="' + esc(b.imageAlt || "") + '" />' : ""}
     ${referenceImageHtml(b.referenceImage)}
-    <h3 class="building-name">${esc(b.name)}</h3>
-    <span class="building-tags">
-      <span class="status-badge">${esc(badge)}</span>
+    <h3 class="card__name">${esc(b.name)}</h3>
+    <span class="card__tags">
+      <span class="card__status">${esc(badge)}</span>
       ${tags}
     </span>
   </summary>
-  <div class="building-reveal">
-    <div class="building-body">
-      <div class="building-dossier">
+  <div class="card__reveal">
+    <div class="card__body">
+      <div class="card__dossier">
         ${costBlock(b.cost)}
         ${requirementsBlock(b.requirements)}
         ${b.status === "project" ? projectVerdictBlock(b) : ""}
         ${b.description ? "<p>" + esc(b.description) + "</p>" : ""}
         ${(b.params || []).length > 0 ? `
         <h4>Параметры лагеря${built ? "" : " (запланированы)"}</h4>
-        <ul class="building-bonuses${built ? "" : " is-planned"}">
+        <ul class="bonuses-list${built ? "" : " is-planned"}">
           ${b.params.map((p) => "<li>" + esc(p.name) + " <b>" + bonusText(p.bonus) + "</b></li>").join("\n          ")}
         </ul>
         ${built ? "" : '<p class="meta-info">Бонусы заработают, когда постройку возведут.</p>'}` : ""}
@@ -686,7 +686,7 @@ function buildingTags(b) {
             titleAttr = ' title="' + esc(parts.join(", ")) + '"';
         }
 
-        html += '<span class="building-tag"' + titleAttr + '>' + esc(name) +
+        html += '<span class="card__tag"' + titleAttr + '>' + esc(name) +
             " <b>" + bonusText(bonus) + "</b></span>";
     }
 
@@ -706,19 +706,19 @@ function costBlock(cost, heading) {
     const items = [];
 
     if (cost.materials !== undefined) {
-        items.push('<span class="item">материалы: ' + esc(cost.materials) + "</span>");
+        items.push('<span class="meta-line__item">материалы: ' + esc(cost.materials) + "</span>");
     }
     if (cost.gold !== undefined) {
-        items.push('<span class="item">золото: ' + esc(cost.gold) + "</span>");
+        items.push('<span class="meta-line__item">золото: ' + esc(cost.gold) + "</span>");
     }
     if (cost.merit !== undefined) {
-        items.push('<span class="item">заслуги: ' + esc(cost.merit) + "</span>");
+        items.push('<span class="meta-line__item">заслуги: ' + esc(cost.merit) + "</span>");
     }
 
     /* Доп-условия цены, которых нет в числах: репутация, редкие
        компоненты. Пишутся строкой или массивом строк */
     for (const line of asList(cost.extra)) {
-        items.push('<span class="item">доп-условия: ' + esc(line) + "</span>");
+        items.push('<span class="meta-line__item">доп-условия: ' + esc(line) + "</span>");
     }
 
     if (items.length === 0) {
@@ -730,7 +730,7 @@ function costBlock(cost, heading) {
         : heading;
 
     return `
-        ${title ? "<h4>" + esc(title) + "</h4>\n        " : ""}<p class="building-meta">
+        ${title ? "<h4>" + esc(title) + "</h4>\n        " : ""}<p class="meta-line">
           ${items.join("\n          ")}
         </p>`;
 }
@@ -746,16 +746,16 @@ function requirementsBlock(req) {
     const items = [];
 
     if (req.staff !== undefined) {
-        items.push('<span class="item">персонал: ' + esc(req.staff) + "</span>");
+        items.push('<span class="meta-line__item">персонал: ' + esc(req.staff) + "</span>");
     }
     if (req.buildings) {
-        items.push('<span class="item">построено: ' + esc(req.buildings.join(", ")) + "</span>");
+        items.push('<span class="meta-line__item">построено: ' + esc(req.buildings.join(", ")) + "</span>");
     }
     if (req.contracts) {
-        items.push('<span class="item">договор: ' + esc(req.contracts.join(", ")) + "</span>");
+        items.push('<span class="meta-line__item">договор: ' + esc(req.contracts.join(", ")) + "</span>");
     }
     for (const p of req.params || []) {
-        items.push('<span class="item">параметр: ' + esc(p.name) +
+        items.push('<span class="meta-line__item">параметр: ' + esc(p.name) +
             " ≥ " + esc(p.min) + "</span>");
     }
 
@@ -763,7 +763,7 @@ function requirementsBlock(req) {
        топика Discord: присутствие персонажа, отсутствие дефицита.
        other и extra - синонимы, принимаем оба */
     for (const text of [...(req.other || []), ...asList(req.extra)]) {
-        items.push('<span class="item">доп-условия: ' + esc(text) + "</span>");
+        items.push('<span class="meta-line__item">доп-условия: ' + esc(text) + "</span>");
     }
 
     if (items.length === 0) {
@@ -772,7 +772,7 @@ function requirementsBlock(req) {
 
     return `
         <h4>Требования к эксплуатации</h4>
-        <p class="building-meta">
+        <p class="meta-line">
           ${items.join("\n          ")}
         </p>`;
 }
@@ -787,10 +787,10 @@ function referenceImageHtml(ref) {
         return "";
     }
 
-    return '<img class="building-banner building-reference" src="' +
+    return '<img class="card__banner card__reference" src="' +
         esc(ref.src) + '" alt="' + esc(ref.alt || "") + '" />' +
         (ref.caption
-            ? '\n    <p class="reference-caption">' + esc(ref.caption) + "</p>"
+            ? '\n    <p class="card__caption">' + esc(ref.caption) + "</p>"
             : "");
 }
 
@@ -901,7 +901,7 @@ function notesBlock(notes) {
 
     return `
         <h4>Примечания</h4>
-        <ul class="building-notes">
+        <ul class="card__notes">
           ${list.map((note) => "<li>" + boldSigned(note) + "</li>").join("\n          ")}
         </ul>`;
 }
@@ -927,7 +927,7 @@ function renderUnlock(u) {
 
     return `
         <details class="unlock">
-          <summary><span class="unlock-kind">${esc(u.label)}:</span> ${esc(u.name)}</summary>
+          <summary><span class="unlock__kind">${esc(u.label)}:</span> ${esc(u.name)}</summary>
           ${costBlock(u.cost, "")}
           <ul>
             ${items.join("\n            ")}
@@ -957,21 +957,21 @@ function galleriesBlock(galleries) {
         }
 
         const thumbs = images.map((im) =>
-            '<a class="gallery-item" href="' + esc(im.src) +
+            '<a class="gallery__item" href="' + esc(im.src) +
             '" target="_blank" rel="noopener">' +
             '<img src="' + esc(im.src) + '" alt="' +
             esc(im.alt || im.caption || "") + '" loading="lazy" />' +
             (im.caption
-                ? '<span class="gallery-caption">' + esc(im.caption) + "</span>"
+                ? '<span class="gallery__caption">' + esc(im.caption) + "</span>"
                 : "") +
             "</a>"
         ).join("\n            ");
 
         return `
         <details class="gallery">
-          <summary>${esc(g.title || "Галерея")} <span class="gallery-count">${images.length} ${imagesWord(images.length)}</span></summary>
+          <summary>${esc(g.title || "Галерея")} <span class="gallery__count">${images.length} ${imagesWord(images.length)}</span></summary>
           ${g.note ? '<p class="meta-info">' + esc(g.note) + "</p>" : ""}
-          <div class="gallery-grid">
+          <div class="gallery__grid">
             ${thumbs}
           </div>
         </details>`;
@@ -1050,7 +1050,7 @@ function updateCampParams(byParam) {
         }
 
         console.warn(
-            "В buildings.json есть параметр " + name + ", " +
+            "В data/buildings.json есть параметр " + name + ", " +
             "которого нет в списке \"Параметры лагеря\" (settlement.html). " +
             "Добавь его <li> в список - иначе вклад " +
             bonusText(paramTotal(perBuilding)) + " не виден."
@@ -1119,7 +1119,7 @@ function renderCampSummary(buildings, byParam) {
     }).join("\n");
 
     summarySlot.innerHTML = `
-          <table class="bonus-table params-summary">
+          <table class="bonus-table bonus-table--summary">
             <caption class="sr-only">
               Суммарные бонусы построек к параметрам лагеря
             </caption>
@@ -1136,7 +1136,7 @@ ${rows}
  * РЕСУРСЫ СКЛАДА
  * ================================================================ */
 
-/* "Ресурсы лагеря": значения из resources.json вписываются в чипы.
+/* "Ресурсы лагеря": значения из data/resources.json вписываются в чипы.
    Поле updated необязательное: есть - покажем дату
    "запасы на ...", нет - чип даты остаётся спрятанным. Без
    JavaScript в чипах видны запасные числа из HTML */
@@ -1145,7 +1145,7 @@ function updateCampResources() {
         return;
     }
 
-    for (const chip of document.querySelectorAll(".camp-resources [data-resource]")) {
+    for (const chip of document.querySelectorAll(".camp-params__resources [data-resource]")) {
         const value = campResources[chip.dataset.resource];
 
         if (value !== undefined) {
@@ -1153,7 +1153,7 @@ function updateCampResources() {
         }
     }
 
-    const dateChip = document.querySelector(".camp-resources .resource-date");
+    const dateChip = document.querySelector(".camp-params__resources .resource-chip--date");
 
     if (dateChip && campResources.updated) {
         dateChip.querySelector("b").textContent = campResources.updated;
@@ -1174,13 +1174,13 @@ function updateCampResources() {
  *     ("Достаток >= 3" сверяется с тем же расчётом, что питает
  *     список "Параметры лагеря" и сводку);
  *   - стоимость: хватает ли материалов, золота и заслуг со склада
- *     (resources.json); не хватает - считаем, сколько именно.
+ *     (data/resources.json); не хватает - считаем, сколько именно.
  * Персонал, договоры и прочие условия НЕ проверяем: в данных нет
  * списка нанятых и подписанных договоров - они остаются в
  * требованиях как текст.
  *
  * Возвращает { ok, missing }: ok - строить можно, missing - список
- * того, чего не хватает. Если resources.json не загрузился,
+ * того, чего не хватает. Если data/resources.json не загрузился,
  * проверка запасов пропускается: ok означает "требования выполнены",
  * а текст обзора добавит оговорку про неизвестные запасы */
 function checkProject(project) {
@@ -1294,14 +1294,14 @@ function renderProjectsOverview() {
     const rows = entries.map((entry) => {
         const v = entry.verdict;
         const owner = entry.owner
-            ? ' <span class="project-owner">— улучшение постройки «' +
+            ? ' <span class="projects-overview__owner">— улучшение постройки «' +
               esc(entry.owner) + "»</span>"
             : "";
 
         const verdict = v.ok
             ? (campResources
                 ? "Доступно: требования выполнены, материалов хватает"
-                : "Требования выполнены; запасы неизвестны (resources.json не загрузился)")
+                : "Требования выполнены; запасы неизвестны (data/resources.json не загрузился)")
             : "Не хватает: " + esc(v.missing.join("; "));
 
         /* Персонал и договоры не проверяются - показываем как есть */
@@ -1316,9 +1316,9 @@ function renderProjectsOverview() {
         }
 
         return `
-    <li class="project-row ${v.ok ? "is-ok" : "is-blocked"}">
-      <p class="project-name">${esc(entry.project.name)}${owner}</p>
-      <p class="project-verdict">${verdict}</p>
+    <li class="projects-overview__row ${v.ok ? "is-ok" : "is-blocked"}">
+      <p class="projects-overview__name">${esc(entry.project.name)}${owner}</p>
+      <p class="projects-overview__verdict">${verdict}</p>
       ${notes.length > 0 ? '<p class="meta-info">' + notes.join(" · ") + "</p>" : ""}
     </li>`;
     }).join("");
@@ -1328,14 +1328,14 @@ function renderProjectsOverview() {
     const upgrades = entries.length - builds;
 
     slot.innerHTML =
-        '<details class="projects-fold">\n' +
+        '<details class="projects-overview__fold">\n' +
         "  <summary>Проектов: " + entries.length +
         " · построить: " + builds +
         " · улучшить: " + upgrades +
         " · доступно сейчас: " + ready + "</summary>\n" +
-        '  <div class="projects-fold-body">\n' +
+        '  <div class="projects-overview__body">\n' +
         (ready > 0
-            ? '    <p class="projects-ready">Доступно прямо сейчас: ' +
+            ? '    <p class="projects-overview__ready">Доступно прямо сейчас: ' +
               ready + " из " + entries.length + "</p>\n"
             : "") +
         '    <ul class="projects-overview">' + rows + "\n    </ul>\n" +
@@ -1355,12 +1355,12 @@ function projectVerdictBlock(project) {
             : "Требования выполнены; запасы материалов не проверялись")
         : "Пока нельзя: " + v.missing.join("; ");
 
-    return '\n        <p class="project-verdict ' +
-        (v.ok ? "ok" : "blocked") + '">' + esc(text) + "</p>";
+    return '\n        <p class="projects-overview__verdict ' +
+        (v.ok ? "is-ok" : "is-blocked") + '">' + esc(text) + "</p>";
 }
 
 /* ================================================================
- * ЖУРНАЛЫ (logs.json): карта региона и другие записи
+ * ЖУРНАЛЫ (data/logs.json): карта региона и другие записи
  * ================================================================ */
 
 /* Журнал - не постройка: у него нет ни статуса, ни стоимости,
@@ -1431,7 +1431,7 @@ function renderLogCard(log) {
         statusTable = `
         <h4>Текущий статус</h4>
         <div class="table-scroll">
-          <table class="bonus-table log-table">
+          <table class="bonus-table bonus-table--log">
             <caption class="sr-only">Текущий статус по регионам</caption>
             <thead>
               <tr>${head}</tr>
@@ -1445,31 +1445,31 @@ ${body}
 
     /* История: свежие записи сверху */
     const history = entries.slice().reverse().map((entry) =>
-        '<li><b class="log-date">' + esc(formatDate(entry.date)) + "</b>" +
+        '<li><b class="log-card__date">' + esc(formatDate(entry.date)) + "</b>" +
         (entry.author
-            ? ' <span class="log-author">· ' + esc(entry.author) + "</span>"
+            ? ' <span class="log-card__author">· ' + esc(entry.author) + "</span>"
             : "") +
         " — " + logEntryLine(entry) + "</li>"
     ).join("\n            ");
 
     return `
-<details class="card log" id="${LOG_ID_PREFIX}${esc(slug)}">
-  <summary class="building-header log-header${log.image ? "" : " no-banner"}">
-    ${log.image ? '<img class="building-banner" src="' + esc(log.image) + '" alt="' + esc(log.imageAlt || "") + '" />' : ""}
-    <h3 class="building-name">${esc(log.name || "Журнал")}</h3>
-    <span class="building-tags">
-      <span class="status-badge log-badge">журнал</span>
-      <span class="building-tag">${entries.length} ${entriesWord(entries.length)}</span>
+<details class="card log-card" id="${LOG_ID_PREFIX}${esc(slug)}">
+  <summary class="card__header${log.image ? "" : " card__header--no-banner"}">
+    ${log.image ? '<img class="card__banner" src="' + esc(log.image) + '" alt="' + esc(log.imageAlt || "") + '" />' : ""}
+    <h3 class="card__name">${esc(log.name || "Журнал")}</h3>
+    <span class="card__tags">
+      <span class="card__status card__status--log">журнал</span>
+      <span class="card__tag">${entries.length} ${entriesWord(entries.length)}</span>
     </span>
   </summary>
-  <div class="building-reveal">
-    <div class="building-body">
-      <div class="building-dossier">
+  <div class="card__reveal">
+    <div class="card__body">
+      <div class="card__dossier">
         ${log.intro ? "<p>" + esc(log.intro) + "</p>" : ""}
         ${statusTable}
-        <details class="log-history">
+        <details class="log-card__history">
           <summary>Вся история (${entries.length})</summary>
-          <ul class="log-entries">
+          <ul class="log-card__entries">
             ${history}
           </ul>
         </details>
@@ -1535,7 +1535,7 @@ function progressCell(entry) {
     const percent = parseProgress(entry.progress);
     const bar = percent === null
         ? ""
-        : '<span class="log-progress"><span class="log-progress-fill" style="width:' +
+        : '<span class="progress-bar"><span class="progress-bar__fill" style="width:' +
           percent + '%"></span></span> ';
 
     return bar + "<b>" + esc(entry.progress) + "</b>";
@@ -1569,7 +1569,7 @@ function logEntryLine(entry) {
     return bits.join(" — ") || "(пустая запись)";
 }
 
-/* Проверка logs.json - та же философия, что и у построек: ГМ
+/* Проверка data/logs.json - та же философия, что и у построек: ГМ
    правит файл руками, опечатки должны находиться сами. Проблемы
    едут в общий список с постройками (плашка и консоль одни) */
 function validateLogs(data) {
@@ -1660,13 +1660,13 @@ function initBuildingsFilter() {
     }
 
     bar.addEventListener("click", (event) => {
-        const btn = event.target.closest(".filter-btn");
+        const btn = event.target.closest(".buildings-filter__btn");
 
         if (!btn) {
             return;
         }
 
-        for (const other of bar.querySelectorAll(".filter-btn")) {
+        for (const other of bar.querySelectorAll(".buildings-filter__btn")) {
             const active = other === btn;
 
             other.classList.toggle("is-active", active);
@@ -1680,9 +1680,9 @@ function initBuildingsFilter() {
 /* Скрытие задаём атрибутом hidden, а не классом: для <details> это
    штатный способ. Важно: у ОТКРЫТОЙ карточки в CSS стоит display:
    grid, который перебивает браузерное скрытие [hidden] - поэтому
-   в styles.css есть правило details.card.building[hidden] */
+   в styles.css есть правило details.card.building-card[hidden] */
 function applyBuildingsFilter(filter) {
-    for (const card of grid.querySelectorAll("details.card.building")) {
+    for (const card of grid.querySelectorAll("details.card.building-card")) {
         card.hidden = filter !== "all" && card.dataset.status !== filter;
     }
 }
@@ -1763,13 +1763,13 @@ function openCardFromLocation() {
     }
 
     card.open = true;
-    card.querySelector(".building-reveal").classList.add("is-open");
+    card.querySelector(".card__reveal").classList.add("is-open");
 
     /* Адрес уже называет эту карточку - дальнейшие клики должны
        продолжать историю адреса с неё */
     hashCard = card;
 
-    card.querySelector(".building-header").scrollIntoView({
+    card.querySelector(".card__header").scrollIntoView({
         behavior: "auto",
         block: "start",
     });
@@ -1810,18 +1810,18 @@ function syncLocationHash(opening, closing) {
    адрес страницы обращаются с ними одинаково */
 function allCards() {
     const cards = Array.from(
-        grid.querySelectorAll("details.card.building")
+        grid.querySelectorAll("details.card.building-card")
     );
 
     if (logsList) {
-        cards.push(...logsList.querySelectorAll("details.card.log"));
+        cards.push(...logsList.querySelectorAll("details.card.log-card"));
     }
 
     return cards;
 }
 
 /* Последняя открытая карточка страницы в порядке DOM (порядок DOM -
-   это порядок в buildings.json и logs.json), не считая перечис-
+   это порядок в data/buildings.json и data/logs.json), не считая перечис-
    ленных в exclude. null - открытых не осталось */
 function lastOpenedCard(exclude) {
     let last = null;
@@ -2020,7 +2020,7 @@ function initCardAnimations() {
 }
 
 function onCardClick(event) {
-    const summary = event.target.closest(".building-header");
+    const summary = event.target.closest(".card__header");
 
     /* Клик мимо шапки карточки (по улучшению, галерее, истории
        журнала) не трогаем: вложенные details сами умеют
@@ -2033,7 +2033,7 @@ function onCardClick(event) {
     event.preventDefault();
 
     const card = summary.closest("details.card");
-    const reveal = card.querySelector(".building-reveal");
+    const reveal = card.querySelector(".card__reveal");
 
     /* Смотрим не только на open, но и на фазу анимации: клик по
        дозакрывающейся карточке должен раскрыть её заново, а не
@@ -2062,7 +2062,7 @@ function runFlip(opening, closing) {
        добавить не успели) - такая карточка открыта с пустым досье.
        Возвращаем её в закрытое состояние ещё до замеров */
     for (const card of cards) {
-        const reveal = card.querySelector(".building-reveal");
+        const reveal = card.querySelector(".card__reveal");
 
         if (card.open && !reveal.classList.contains("is-open") &&
             !card.classList.contains("is-closing")) {
@@ -2089,7 +2089,7 @@ function runFlip(opening, closing) {
     const beforeBanners = new Map();
 
     for (const card of cards) {
-        const banner = card.querySelector(".building-banner");
+        const banner = card.querySelector(".card__banner");
 
         if (banner) {
             beforeBanners.set(card, banner.getBoundingClientRect());
@@ -2164,7 +2164,7 @@ function runFlip(opening, closing) {
            ловим одинаково: freeze по видимому состоянию, цель - по
            конечному. Карточки, которых касаются inline-стили полёта
            (даже с прошлой серии), тоже в деле */
-        const banner = card.querySelector(".building-banner");
+        const banner = card.querySelector(".card__banner");
         const bannerFlies = inRun ||
             card.style.gridTemplateColumns !== "" ||
             (banner !== null && banner.style.height !== "");
@@ -2312,7 +2312,7 @@ function runFlip(opening, closing) {
         const bridged = [];
 
         for (const card of cards) {
-            const reveal = card.querySelector(".building-reveal");
+            const reveal = card.querySelector(".card__reveal");
 
             if (card.open && !reveal.classList.contains("is-open")) {
                 const was = card.getBoundingClientRect().height;
@@ -2334,7 +2334,7 @@ function runFlip(opening, closing) {
             card.style.gridTemplateColumns = ""; // треки - назад к CSS
             card.classList.remove("is-closing");
 
-            const banner = card.querySelector(".building-banner");
+            const banner = card.querySelector(".card__banner");
 
             if (banner) {
                 banner.style.height = "";
@@ -2401,16 +2401,16 @@ function runFlip(opening, closing) {
             /* Высота стартует только теперь: досье уже отрисовано
                свёрнутым, и 0fr -> 1fr запустится как положено */
             for (const card of opening) {
-                card.querySelector(".building-reveal").classList.add("is-open");
+                card.querySelector(".card__reveal").classList.add("is-open");
             }
             for (const card of closing) {
-                card.querySelector(".building-reveal").classList.remove("is-open");
+                card.querySelector(".card__reveal").classList.remove("is-open");
             }
 
             /* Темп читаем из CSS уже после переключения is-open:
                у раскрытия и сворачивания длительности разные */
             const sample = (opening[0] || closing[0]).querySelector(
-                ".building-reveal"
+                ".card__reveal"
             );
             const sampleStyle = getComputedStyle(sample);
             duration = sampleStyle.transitionDuration; // "0.45s" / "0.3s"
@@ -2448,7 +2448,7 @@ function runFlip(opening, closing) {
                серию прервали до этого кадра, она не оставит после
                себя ни слушателей, ни таймера */
             for (const card of opening.concat(closing)) {
-                card.querySelector(".building-reveal").addEventListener(
+                card.querySelector(".card__reveal").addEventListener(
                     "transitionend",
                     onTransitionEnd,
                     { signal: listeners.signal }
@@ -2474,7 +2474,7 @@ function runFlip(opening, closing) {
    скроллит минимально - только если шапка реально не видна.
    При открытии скроллим плавно, при закрытии - мгновенно. */
 function rescueHeader(card, smooth) {
-    card.querySelector(".building-header").scrollIntoView({
+    card.querySelector(".card__header").scrollIntoView({
         behavior: smooth ? "smooth" : "auto",
         block: "nearest",
     });

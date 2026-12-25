@@ -5,7 +5,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Аметистовый дозор — Главная</title>
-    <link rel="stylesheet" href="css/styles.css" />
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/layout.css" />
+    <link rel="stylesheet" href="css/index.css" />
     <script src="js/index-stats.js" defer></script>
 </head>
 
@@ -14,7 +16,7 @@
         <a href="index.html" class="logo">Аметистовый дозор</a>
     </header>
     <nav class="main-nav">
-        <span class="current" aria-current="page">Главная</span>
+        <span class="main-nav__current" aria-current="page">Главная</span>
         <a href="settlement.html">Поселение</a>
         <a href="characters.html">Дозорные</a>
         <a href="chronicle.html">Хроника</a>
@@ -77,27 +79,27 @@
         </section>
 
         <section class="statistics">
-            <div class="statistics-grid">
-                <div class="statistic">
-                    <span class="statistic-num">3</span>
+            <div class="statistics__grid">
+                <div class="statistics__item">
+                    <span class="statistics__num">3</span>
                     <!--TODO: Сделать динамическое обновление количества персонажей-->
-                    <span class="statistic-label">дозорных участвует в игре</span>
+                    <span class="statistics__label">дозорных участвует в игре</span>
                 </div>
-                <div class="statistic">
-                    <span class="statistic-num">2</span>
+                <div class="statistics__item">
+                    <span class="statistics__num">2</span>
                     <!--TODO: Сделать динамическое обновление количества построек-->
-                    <span class="statistic-label">постройки стоит в Падшем драконе</span>
+                    <span class="statistics__label">постройки стоит в Падшем драконе</span>
                 </div>
-                <div class="statistic">
-                    <span class="statistic-num">0</span>
+                <div class="statistics__item">
+                    <span class="statistics__num">0</span>
                     <!--TODO: Сделать динамическое обновление ожидаемых проектов-->
-                    <span class="statistic-label">проектов ждёт своей очереди</span>
+                    <span class="statistics__label">проектов ждёт своей очереди</span>
                 </div>
-                <div class="statistic">
+                <div class="statistics__item">
                     <!-- Запасное число на случай, если сервер не подняли:
                          скрипт js/index-stats.js заменяет его числом записей Хроники -->
-                    <span class="statistic-num" id="stat-missions">6</span>
-                    <span class="statistic-label">миссий в хронике дозора</span>
+                    <span class="statistics__num" id="stat-missions">6</span>
+                    <span class="statistics__label">миссий в хронике дозора</span>
                 </div>
             </div>
         </section>

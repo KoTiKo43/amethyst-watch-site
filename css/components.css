@@ -1,0 +1,81 @@
+/* ================================================================
+   components.css - ОБЩИЕ БЛОКИ, НУЖНЫЕ НЕСКОЛЬКИМ СТРАНИЦАМ
+   Подключается третьим (там, где нужен: "Поселение" и "Дозорные").
+
+   Блок card - "карточка-досье": общая коробка с фоном, рамкой
+   и реакцией на наведение. Конкретные виды карточек достраивают
+   свои файлы: settlement.css (постройки и журналы) и
+   characters.css (дозорные).
+
+   Блок meta-line - строка мелких фактов через разделитель "·"
+   (персонал, стоимость, дискорд-ники и т.п.).
+
+   Блок card__status - бейдж статуса в шапке карточки. Базовый
+   вид нейтральный; цвета вариантов живут в файлах страниц:
+   "Построено/Проект" - settlement.css, "Готов" - characters.css.
+   ================================================================ */
+
+/* ---------- Блок card: общая коробка ---------- */
+.card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    transition: transform 0.25s, box-shadow 0.25s, border-color 0.25s;
+    margin-bottom: 10px;
+}
+
+.card:hover {
+    transform: translateY(-4px);
+    border-color: var(--gold);
+    box-shadow: 0 8px 24px var(--shadow-card);
+}
+
+.card h1,
+.card h2,
+.card h3,
+.card h4 {
+    margin: 0;
+}
+
+
+/* ---------- Блок meta-line: строка фактов через "·" ---------- */
+.meta-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+/* Групповой разделитель между пунктами */
+.meta-line .meta-line__item:not(:last-child)::after {
+    content: "·";
+    margin-left: 8px;
+    color: var(--gold);
+}
+
+
+/* ---------- Бейдж статуса карточки ---------- */
+.card__status {
+    display: inline-block;
+    border: 1px solid var(--border);
+    border-radius: 100vh;
+    padding: 2px 10px;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+
+/* ---------- Адаптивность этого файла ---------- */
+@media (prefers-reduced-motion: reduce) {
+    .card {
+        transition: none;
+    }
+
+    .card:hover {
+        transform: none;
+    }
+}
