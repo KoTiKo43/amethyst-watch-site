@@ -61,16 +61,11 @@
 
         <section class="chronicle-feed">
             <h2>Вылазки Дозорных</h2>
-            <div class="chronicle-feed__toolbar">
-                <p class="chronicle-feed__state">
-                    <span class="chronicle-feed__status" id="feed-status" aria-live="polite">
-                        Запрашиваем записи с сервера…
-                    </span><span class="chronicle-feed__timer" id="feed-timer"></span>
-                </p>
-                <button class="chronicle-feed__refresh" id="feed-refresh" type="button">
-                    Обновить сейчас
-                </button>
-            </div>
+            <p class="chronicle-feed__state">
+                <span class="chronicle-feed__status" id="feed-status" aria-live="polite">
+                    Загружаем записи…
+                </span>
+            </p>
             <!-- Журнал вылазок -->
             <div class="chronicle-log" id="reports-log" hidden>
                 <table class="chronicle-log__table">
@@ -87,8 +82,14 @@
                 </table>
             </div>
             <div class="chronicle-feed__list" id="feed-body">
-                <p class="chronicle-feed__empty">Записи на подходе…</p>
+                <p class="chronicle-feed__empty">Загружаем записи…</p>
             </div>
+            <noscript>
+                <p class="chronicle-feed__empty">
+                    Записи хроники подгружаются из файла данных —
+                    включите JavaScript, чтобы их увидеть.
+                </p>
+            </noscript>
         </section>
     </main>
 

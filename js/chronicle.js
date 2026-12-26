@@ -1,59 +1,46 @@
 "use strict";
 
-/* Хроника Дозора - асинхронная лента отчётов о вылазках */
+/* Хроника Дозора - карточки вылазок из data/chronicles.json.
+ *
+ * Файл данных понимается в двух видах:
+ *   1) { "reports": [ ... ] } - простой (рекомендуется);
+ *   2) { "/api/reports": { "get": { "reports": [ ... ] } } } -
+ *      старый учебный формат - тоже работает, ничего менять
+ *      не обязательно.
+ */
 
-const FEED_URL = "http://localhost:8000/api/reports";
-
-// Период обновления (раз в 5 минут)
-const REFRESH_MS = 5 * 60 * 1000;
-
-// Сколько ждём ответа, прежде чем оборвать запрос
-const REQUEST_TIMEOUT_MS = 10000;
+const FEED_URL = "data/chronicles.json";
 
 document.addEventListener("DOMContentLoaded", () => {
     const feed = document.getElementById("feed-body");
     const status = document.getElementById("feed-status");
-    const timer = document.getElementById("feed-timer");
-    const refreshButton = document.getElementById("feed-refresh");
     const log = document.getElementById("reports-log");
     const logBody = document.getElementById("reports-body");
 
-    let loadInFlight = false; // летит ли запрос прямо сейчас
-    let hasData = false; // была ли хоть одна удачная загрузка
-    let lastAttemptAt = 0; // момент последней попытки (для счётчика)
-    let lastSnapshot = ""; // каким был последний показанный список записей
-    let statusText = ""; // текст статуса без счётчика
-    let statusTone = ""; // "", "ok" или "error"
-
-    // М:СС из миллисекунд для счётчика на экране
-    function formatLeft(ms) {
-        const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
-        return (
-            Math.floor(totalSeconds / 60) +
-            ":" +
-            String(totalSeconds % 60).padStart(2, "0")
-        );
+    // Достаём массив вылазок из данных любого из двух видов
+    function extractReports(data) {
+        if (data && Array.isArray(data.reports)) {
+            return data.reports;
+        }
+        const nested = data && data["/api/reports"];
+        const get = nested && (nested.get || nested.GET);
+        if (get && Array.isArray(get.reports)) {
+            return get.reports;
+        }
+        return null;
     }
 
-    // Переписать строку статуса. leftMs — сколько ждать следующего
-    // обновления; без числа счётчик не показываем (идёт загрузка)
-    function paintStatus(leftMs) {
-        status.textContent = statusText;
-        status.className =
-            "chronicle-feed__status" +
-            (statusTone ? " chronicle-feed__status--" + statusTone : "");
-
-        // Счётчик тикает каждую секунду, поэтому находится в отдельном
-        // элементе вне aria-live, чтобы скринридер не повторял его постоянно
-        timer.textContent =
-            typeof leftMs === "number"
-                ? " · следующее обновление через " + formatLeft(leftMs)
-                : "";
+    /* "17.07.2026" -> 20260717 - для сортировки от свежих к старым.
+     * Нераспознанная дата считается самой старой. */
+    function dateKey(value) {
+        const m = String(value || "").match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+        return m
+            ? Number(m[3]) * 10000 + Number(m[2]) * 100 + Number(m[1])
+            : 0;
     }
 
-    // Одна карточка вылазки через DOM методы. openIds - номера вылазок,
-    // чья хроника развёрнута: раскрытое состояние переживает обновление
-    function buildCard(report, openIds) {
+    // Одна карточка вылазки через DOM методы
+    function buildCard(report) {
         const card = document.createElement("article");
         card.className = "mission-card";
 
@@ -119,8 +106,6 @@ document.addEventListener("DOMContentLoaded", () => {
         if (Array.isArray(report.chronicle) && report.chronicle.length > 0) {
             const chronicle = document.createElement("details");
             chronicle.className = "mission-card__chronicle";
-            chronicle.dataset.reportId = String(report.id);
-            chronicle.open = openIds.has(String(report.id));
 
             const summaryLine = document.createElement("summary");
             summaryLine.textContent = "Хроника вылазки";
@@ -180,14 +165,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function renderReports(reports) {
-        // Какие хроники были развёрнуты, чтобы вернуть их в том же виде
-        const openIds = new Set(
-            Array.from(
-                feed.querySelectorAll(".mission-card__chronicle[open]"),
-                (details) => details.dataset.reportId,
-            ),
-        );
-
         feed.replaceChildren(); // долой старые карточки!
         renderLog(reports);
 
@@ -200,108 +177,57 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         for (const report of reports) {
-            feed.append(buildCard(report, openIds));
+            feed.append(buildCard(report));
         }
     }
 
-    /* Главная функция загрузки отчётов */
+    /* Главная функция: читаем файл данных один раз при открытии
+     * страницы. Записи меняются только вместе с сайтом, так что
+     * перечитывать их в фоне не для чего. */
     async function loadReports() {
-        if (loadInFlight) return; // если запрос уже летит, то второй не нужен
-        loadInFlight = true;
-        lastAttemptAt = Date.now();
-
-        statusText = hasData ? "Обновляем записи…" : "Запрашиваем записи с сервера…";
-        statusTone = "";
-        paintStatus();
-
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+        status.textContent = "Загружаем записи…";
+        status.className = "chronicle-feed__status";
 
         try {
-            const response = await fetch(FEED_URL, { signal: controller.signal });
-
-            // Смотрим, нормальный ли ответ, если нет - выдаём ошибку и принесённый код
+            const response = await fetch(FEED_URL);
             if (!response.ok) {
-                throw new Error("сервер ответил " + response.status);
+                throw new Error("файл не загрузился (код " + response.status + ")");
             }
 
-            let data;
-            try {
-                data = await response.json();
-            } catch (error) {
-                if (error.name === "AbortError") throw error;
-                throw new Error("сервер прислал не JSON");
-            }
+            const data = await response.json();
 
-            // Ждём объект с массивом записей; всё остальное не показываем
-            const reports = data && data.reports;
+            const reports = extractReports(data);
             if (
-                !Array.isArray(reports) ||
-                reports.some(
-                    (report) => report === null || typeof report !== "object",
-                )
+                !reports ||
+                reports.some((report) => report === null || typeof report !== "object")
             ) {
-                throw new Error("сервер прислал неожиданный формат данных");
+                throw new Error("в файле не нашлось списка вылазок");
             }
 
-            // Перерисовываем только если записи действительно изменились
-            const snapshot = JSON.stringify(reports);
-            const changed = snapshot !== lastSnapshot;
-            if (changed) {
-                renderReports(reports);
-                lastSnapshot = snapshot;
-            }
+            // Свежие вылазки - наверх: и в карточках, и в журнале
+            const sorted = reports.slice().sort(
+                (a, b) =>
+                    dateKey(b.date) - dateKey(a.date) || (b.id || 0) - (a.id || 0),
+            );
 
-            hasData = true;
-            statusText =
-                (changed
-                    ? "Записи обновлены в "
-                    : "Записи без изменений — проверено в ") +
-                new Date().toLocaleTimeString("ru-RU");
-            statusTone = "ok";
+            renderReports(sorted);
+
+            status.textContent = sorted.length
+                ? "Записей: " + sorted.length +
+                  " · последняя вылазка: " + (sorted[0].date || "дата не указана")
+                : "Записей пока нет";
+            status.className =
+                "chronicle-feed__status chronicle-feed__status--ok";
         } catch (error) {
             // Сюда приводит любой throw выше или отказ сети
-            let reason;
-            if (error.name === "AbortError") {
-                reason = "сервер молчал дольше " + REQUEST_TIMEOUT_MS / 1000 + " секунд";
-            } else if (error instanceof TypeError) {
-                // fetch бросает TypeError, когда сервер недоступен
-                reason = "сервер недоступен";
-            } else {
-                reason = error.message || "сеть недоступна";
-            }
-            statusText =
-                "Не вышло получить записи: " + reason;
-            statusTone = "error";
-            // старые карточки не трогаем при обрыве
-        } finally {
-            clearTimeout(timeoutId); // будильник больше не нужен
-            loadInFlight = false;
+            status.textContent =
+                "Не вышло прочитать хронику: " + (error.message || error) +
+                ". Попробуй обновить страницу; если не поможет - " +
+                "загляни в data/chronicles.json.";
+            status.className =
+                "chronicle-feed__status chronicle-feed__status--error";
         }
-
-        // Показываем итог сразу, не дожидаясь секундного таймера
-        paintStatus(REFRESH_MS - (Date.now() - lastAttemptAt));
     }
 
-    // Периодичность
-    setInterval(loadReports, REFRESH_MS);
-
-    // Секундный таймер: переписывает счётчик "осталось М:СС".
-    setInterval(() => {
-        if (document.hidden || loadInFlight) return;
-        paintStatus(REFRESH_MS - (Date.now() - lastAttemptAt));
-    }, 1000);
-
-    // Проверяем часы после сворачивания вкладки
-    document.addEventListener("visibilitychange", () => {
-        if (!document.hidden && Date.now() - lastAttemptAt >= REFRESH_MS) {
-            loadReports();
-        }
-    });
-
-    // Кнопка "Обновить сейчас"
-    refreshButton.addEventListener("click", loadReports);
-
-    // Первый запрос идёт сразу при открытии
     loadReports();
 });

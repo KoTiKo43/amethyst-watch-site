@@ -1,47 +1,43 @@
 "use strict";
 
-/* Главная страница - число миссий в Хронике берём с сервера */
+/* Главная страница - число миссий в Хронике берём из data/chronicles.json */
 
-const REPORTS_URL = "http://localhost:8000/api/reports";
-
-// Сколько ждём ответа, прежде чем оборвать запрос
-const REQUEST_TIMEOUT_MS = 10000;
+const REPORTS_URL = "data/chronicles.json";
 
 document.addEventListener("DOMContentLoaded", async () => {
     const counter = document.getElementById("stat-missions");
 
-    // Таймаут: если сервер молчит, запрос отменяем сами
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    /* Та же логика, что в js/chronicle.js: файл бывает в двух видах,
+     * список вылазок достаём из любого */
+    function extractReports(data) {
+        if (data && Array.isArray(data.reports)) {
+            return data.reports;
+        }
+        const nested = data && data["/api/reports"];
+        const get = nested && (nested.get || nested.GET);
+        if (get && Array.isArray(get.reports)) {
+            return get.reports;
+        }
+        return null;
+    }
 
     try {
-        const response = await fetch(REPORTS_URL, { signal: controller.signal });
-
-        // Смотрим, нормальный ли ответ, если нет - выдаём ошибку и принесённый код
+        const response = await fetch(REPORTS_URL);
         if (!response.ok) {
-            throw new Error("сервер ответил " + response.status);
+            throw new Error("файл не загрузился (код " + response.status + ")");
         }
 
-        let data;
-        try {
-            data = await response.json();
-        } catch (error) {
-            if (error.name === "AbortError") throw error;
-            throw new Error("сервер прислал не JSON");
+        const data = await response.json();
+        const reports = extractReports(data);
+        if (!reports) {
+            throw new Error("в файле не нашлось списка вылазок");
         }
 
-        // Ждём объект с массивом записей; всё остальное не показываем
-        if (!data || !Array.isArray(data.reports)) {
-            throw new Error("сервер прислал неожиданный формат данных");
-        }
-
-        counter.textContent = data.reports.length;
+        counter.textContent = reports.length;
     } catch (error) {
-        /* Сервер не подняли или прислал ерунду - остаётся запасное число
+        /* Файл не загрузился или в нём ерунда - остаётся запасное число
            из HTML. На Главной нет строки статуса, поэтому причину пишем
            в консоль */
         console.warn("Число миссий оставлено запасным:", error);
-    } finally {
-        clearTimeout(timeoutId); // будильник больше не нужен
     }
 });

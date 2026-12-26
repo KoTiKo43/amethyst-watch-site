@@ -1,9 +1,9 @@
 /* ================================================================
-   chronicle.css - СТРАНИЦА "ХРОНИКА" (лента вылазок)
+   chronicle.css — СТРАНИЦА «ХРОНИКА» (лента вылазок)
    Подключается после base.css и layout.css.
 
-   Правила оформления записей, панель ленты и карточки вылазок.
-   Общая анимация появления fade-up - в base.css.
+   Правила оформления записей, журнал-обзор, панель статуса и
+   карточки вылазок. Общая анимация появления fade-up - в base.css.
    ================================================================ */
 
 /* ---------- Вводный текст ---------- */
@@ -64,20 +64,12 @@
 }
 
 /* ---------- Лента вылазок ---------- */
-/* Панель статуса и место под карточки. Контейнер прозрачный -
+/* Панель статуса и место под карточки. Контейнер прозрачен —
    рамкой и фоном обладает каждая карточка */
 .chronicle-feed {
     display: flex;
     flex-direction: column;
     gap: 16px;
-}
-
-.chronicle-feed__toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
 }
 
 .chronicle-feed__status {
@@ -93,31 +85,6 @@
     color: var(--danger);
 }
 
-.chronicle-feed__refresh {
-    padding: 8px 16px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background-color: var(--bg-elevated);
-    color: var(--text);
-    font: inherit;
-    cursor: pointer;
-    transition: border-color 0.2s ease-out, transform 0.15s ease-out;
-}
-
-.chronicle-feed__refresh:hover {
-    border-color: var(--amethyst);
-}
-
-.chronicle-feed__refresh:active {
-    transform: scale(0.96);
-}
-
-.chronicle-feed__refresh:focus-visible {
-    outline: 2px solid var(--gold);
-    outline-offset: 1px;
-    border-color: var(--amethyst);
-}
-
 .chronicle-feed__list {
     display: flex;
     flex-direction: column;
@@ -130,8 +97,75 @@
     padding: 16px 8px;
 }
 
+/* ---------- Журнал вылазок ---------- */
+/* Компактный обзор всех операций над карточками. На узких
+   экранах таблицу можно прокрутить вбок, не ломая вёрстку */
+.chronicle-log {
+    overflow-x: auto;
+}
+
+.chronicle-log__table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background-color: var(--bg-card);
+}
+
+.chronicle-log__table caption {
+    caption-side: top;
+    text-align: left;
+    color: var(--text-muted);
+    font-size: 0.9em;
+    padding-bottom: 8px;
+}
+
+.chronicle-log__table th {
+    padding: 10px 12px;
+    color: var(--gold);
+    font-size: 0.9em;
+    border-bottom: 2px solid var(--gold);
+    white-space: nowrap;
+}
+
+/* Подписи колонок выравниваются так же, как данные в них */
+.chronicle-log__table th:nth-child(1),
+.chronicle-log__table th:nth-child(4) {
+    text-align: left;
+}
+
+.chronicle-log__table th:nth-child(2) {
+    text-align: center;
+}
+
+.chronicle-log__table th:nth-child(3) {
+    text-align: right;
+}
+
+.chronicle-log__table td {
+    padding: 10px 12px;
+    font-size: 0.95em;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+}
+
+.chronicle-log__table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.chronicle-log__table tbody tr:hover {
+    background-color: var(--bg-elevated);
+}
+
+/* Дата и длительность не переносятся посреди числа */
+.chronicle-log__table td.ta-c,
+.chronicle-log__table td.ta-r {
+    white-space: nowrap;
+}
+
 /* ---------- Карточка вылазки ---------- */
-/* Поля карточки повторяют шаблон оформления записи - название,
+/* Поля карточки повторяют шаблон оформления записи — название,
    дата, длительность, участники, краткая сводка и свёрнутая
    хроника событий */
 .mission-card {
@@ -230,7 +264,7 @@
     color: var(--gold);
 }
 
-/* Большое нестрогое поле - хроника событий. Свёрнуто в details:
+/* Большое нестрогое поле — хроника событий. Свёрнуто в details:
    сводка уже рассказала главное, летопись разворачивают по желанию */
 .mission-card__chronicle {
     margin-top: 10px;
