@@ -14,10 +14,23 @@
  *   4. отвечает в канале: реакция "V" на выполненную команду,
  *      "X" на ошибку, плюс сообщение с пояснением.
  *
+ *   Перед работой бот проверяет, что ему разрешено писать в канал.
+ *   Если нет — останавливается с подсказкой, как выдать право, а
+ *   команды остаются в канале непрочитанными и выполнятся после
+ *   починки (поэтому они не "сгорают" молча, без ответа).
+ *
+ *   Если ответить не удалось уже по ходу работы — бот не молчит:
+ *   в конце запуска пишет причину, и запуск в Actions становится
+ *   красным, чтобы это было видно без чтения журнала.
+ *
+ *   На время смены бот помечает себя в Discord «В сети» (статус
+ *   «Смотрит канал команд») — так видно, что смена идёт. В остальное
+ *   время он «не в сети», и это нормально: постоянного подключения
+ *   у него нет и не нужно.
+ *
  * Пока скрипт не запущен, команды не пропадают: они остаются в
  * канале как обычные сообщения и будут выполнены при следующем
  * запуске. Удалённое до запуска сообщение не выполняется вовсе.
- * Это и есть "буферизация" - машина, работающая 24/7, не нужна.
  *
  * Чтобы одно и то же сообщение не выполнялось дважды, скрипт
  * хранит в bot/state.json отметку (id последнего обработанного
@@ -27,10 +40,14 @@
  * последний коммит с данными и делает обратный коммит, поэтому
  * ручные правки файлов позже не затираются.
  *
+ * Устанавливать библиотеки не нужно: используется Node.js 24
+ * (встроенный fetch) и git, уже имеющийся на машине Actions.
+ *
  * Настройки приходят из окружения (см. .github/workflows/bot.yml):
- *   DISCORD_BOT_TOKEN - секрет: токен бота из Discord Developer Portal
- *   BOT_CHANNEL_ID    - переменная: id текстового канала с командами
- *   BOT_TZ            - необязательная переменная: часовой пояс
+ *   DISCORD_BOT_TOKEN — секрет: токен бота из Discord Developer Portal
+ *   BOT_CHANNEL_ID    — переменная: id текстового канала с командами
+ *   BOT_TZ            — необязательная переменная: часовой пояс
+ *                       (по умолчанию Europe/Samara)
  *
  * Самопроверка без Discord и репозитория:  node bot/update.js --test
  * ================================================================== */
@@ -304,7 +321,7 @@ function entryLine(entry) {
     if (entry.region) bits.push(entry.region);
     if (entry.progress !== undefined) bits.push("**" + entry.progress + "**");
     if (entry.text) bits.push(entry.text);
-    return bits.join(" - ") || "(пустая запись)";
+    return bits.join(" — ") || "(пустая запись)";
 }
 
 /* Последние записи с номерами: 1 - самая свежая. Эти же номера
@@ -426,7 +443,21 @@ async function api(path, options, attempt) {
         return api(path, options, attempt + 1);
     }
     if (!res.ok) {
-        throw new Error("Discord " + path + " ответил " + res.status);
+        /* Discord объясняет отказ своими словами (например,
+         * "Missing Permissions") - показываем их, иначе причину
+         * угадать невозможно. */
+        let detail = "";
+        try {
+            const data = await res.json();
+            if (data && data.message) {
+                detail = ": " + data.message + (data.code ? " (код " + data.code + ")" : "");
+            }
+        } catch {
+            /* тело ответа не разобрать - покажем просто код статуса */
+        }
+        const err = new Error("Discord " + path + " ответил " + res.status + detail);
+        err.status = res.status;
+        throw err;
     }
     return res.status === 204 ? null : res.json();
 }
@@ -442,6 +473,127 @@ const addReaction = (messageId, emoji) =>
         "/reactions/" + encodeURIComponent(emoji) + "/@me", {
         method: "PUT",
     });
+
+/* Проверка "могу ли я писать в этот канал": отправляем заведомо
+ * ПУСТОЕ сообщение. Discord пустые не принимает, поэтому в канале
+ * ничего не появится, - но по причине отказа видно, выдано ли право:
+ * "нет прав" (403) - писать нельзя, "пустое сообщение" (400) - можно. */
+async function checkCanSpeak() {
+    try {
+        await postMessage("");
+        return { ok: true };
+    } catch (e) {
+        if (e && e.status === 403) {
+            return { ok: false, why: e.message };
+        }
+        /* Любой другой отказ (например, "пустое сообщение") означает,
+         * что право писать у бота есть. */
+        return { ok: true };
+    }
+}
+
+/* ------------------ статус «В сети» на время смены ----------------- */
+
+/* Бот не держит с Discord постоянного подключения, поэтому в списке
+ * участников он всегда выглядит "не в сети" - работе это не мешает.
+ * Чтобы смену было видно глазом, на время работы скрипт открывает с
+ * Discord живое соединение (то самое, через которое обычные боты
+ * сидят в сети) и помечает бота "В сети". Когда смена заканчивается,
+ * соединение закрывается, и бот снова "не в сети" - так задумано.
+ *
+ * Это украшение: не включилось - пишем строчку в журнал и работаем
+ * дальше, на команды и ответы это не влияет никак. */
+async function openPresence() {
+    const closer = {
+        ws: null, hb: null, giveUp: null, hardStop: null,
+        stopTimers() {
+            for (const t of [this.hb, this.giveUp, this.hardStop]) {
+                if (t) { clearInterval(t); clearTimeout(t); }
+            }
+            this.hb = this.giveUp = this.hardStop = null;
+        },
+    };
+    if (typeof WebSocket === "undefined") {
+        console.log("  (показ статуса «В сети» не поддерживается) — не страшно");
+        return closer;
+    }
+    try {
+        const gate = await api("/gateway/bot");
+        if (!gate || !gate.url) return closer;
+
+        const url = new URL(gate.url);
+        url.searchParams.set("v", "10");
+        url.searchParams.set("encoding", "json");
+
+        const ws = new WebSocket(url.toString());
+        closer.ws = ws;
+        let seq = null;
+
+        ws.addEventListener("error", () => {
+            /* соединиться не вышло - смена продолжается без индикатора */
+        });
+        ws.addEventListener("close", () => closer.stopTimers());
+        ws.addEventListener("message", (ev) => {
+            try {
+                const packet = JSON.parse(ev.data);
+                if (packet.s) seq = packet.s;
+                if (packet.op === 10) {
+                    /* HELLO: пока соединение живо, раз в interval
+                     * отправляем "сердцебиение" - иначе Discord
+                     * посчитает бота уснувшим. */
+                    const interval = (packet.d && packet.d.heartbeat_interval) || 30000;
+                    closer.hb = setInterval(() => {
+                        try {
+                            ws.send(JSON.stringify({ op: 1, d: seq }));
+                        } catch { /* уже закрыто - не страшно */ }
+                    }, interval);
+                    ws.send(JSON.stringify({
+                        op: 2, /* IDENTIFY: входим и сразу показываемся "В сети" */
+                        d: {
+                            token: TOKEN,
+                            intents: 0, /* события нам не нужны, только статус */
+                            properties: { os: "linux", browser: "journal-bot", device: "journal-bot" },
+                            presence: {
+                                status: "online",
+                                activities: [{ type: 3, name: "канал команд" }],
+                                since: null,
+                                afk: false,
+                            },
+                        },
+                    }));
+                }
+                if (packet.op === 0 && packet.t === "READY") {
+                    if (closer.giveUp) { clearTimeout(closer.giveUp); closer.giveUp = null; }
+                    console.log("Статус: бот «В сети» на время смены.");
+                }
+            } catch { /* непонятный пакет - пропускаем */ }
+        });
+
+        /* Не подключилось за 8 секунд — сдаёмся без последствий. */
+        closer.giveUp = setTimeout(() => {
+            try { ws.close(); } catch { /* уже закрыто - не страшно */ }
+        }, 8000);
+        /* Страховка: при любых обстоятельствах не держим соединение
+         * дольше 10 минут (смена и так короче). */
+        closer.hardStop = setTimeout(() => {
+            try { ws.close(); } catch { /* уже закрыто - не страшно */ }
+        }, 10 * 60 * 1000);
+    } catch (e) {
+        console.log("  (показ статуса «В сети» не включился: " + e.message + ") — не страшно");
+    }
+    return closer;
+}
+
+/* Конец смены: аккуратно закрываем соединение, бот снова «не в сети». */
+function closePresence(closer) {
+    if (!closer) return;
+    closer.stopTimers();
+    if (closer.ws) {
+        try {
+            closer.ws.close(1000, "смена окончена");
+        } catch { /* уже закрыто — не страшно */ }
+    }
+}
 
 /* Имя автора команды: сначала ник на сервере, потом глобальное
  * имя, потом логин. Кешируется на время запуска. */
@@ -523,10 +675,16 @@ function saveResources(ctx) {
  * подменяется заглушками в режиме --test:
  *   { botUserId, reply(content), react(id, emoji), authorName(msg), gitPush() }
  */
+/* Счётчик ответов, которые не удалось отправить: если такой есть,
+ * в конце запуска бот громко сообщит об этом (и запуск в Actions
+ * станет красным), а не промолчит. */
+let replyFailures = 0;
+
 async function safeReply(io, content) {
     try {
         await io.reply(content);
     } catch (e) {
+        replyFailures++;
         console.log("  (не удалось ответить в Discord: " + e.message + ")");
     }
 }
@@ -1001,6 +1159,35 @@ async function main() {
     const guildId = channel.guild_id || null;
     console.log("Канал: #" + (channel.name || CHANNEL_ID));
 
+    /* Право писать проверяем ДО чтения сообщений: если бот писать не
+     * может, лучше остановиться сразу - команды останутся в канале
+     * непрочитанными и выполнятся после починки, а не "сгорят" без
+     * ответа. */
+    const speech = await checkCanSpeak();
+    if (!speech.ok) {
+        console.error("");
+        console.error("ОШИБКА: бот не имеет права писать в канал #" +
+            (channel.name || CHANNEL_ID) + " — ответить на команды он не сможет.");
+        if (speech.why) {
+            console.error("(что сказал Discord: " + speech.why + ")");
+        }
+        console.error("");
+        console.error("КАК ПОЧИНИТЬ (займёт примерно минуту):");
+        console.error("  1. В Discord наведи мышь на канал и нажми шестерёнку (Изменить канал).");
+        console.error("  2. Слева выбери раздел «Права доступа» (Permissions).");
+        console.error("  3. Нажми «+» рядом со списком «Роли/Участники» и добавь бота.");
+        console.error("  4. В списке прав найди «Отправка сообщений» (Send Messages)");
+        console.error("     и включи «Разрешить» (галочка). Сохрани.");
+        console.error("  5. В репозитории на вкладке Actions нажми Run workflow.");
+        console.error("");
+        console.error("Ничего не потерялось: команды остались в канале и выполнятся после починки.");
+        process.exit(1);
+    }
+
+    /* На время смены бот показывается «В сети» — косметика, см.
+     * комментарий у openPresence. */
+    const presence = await openPresence();
+
     const state = fs.existsSync(STATE_PATH) ? loadJson(STATE_PATH) : null;
     const firstRun = !(
         state &&
@@ -1027,14 +1214,26 @@ async function main() {
         await safeReply(io, result.text);
     }
     if (firstRun && messages.length > 0) {
-        await safeReply(io, "🤖 Журнальный бот на связи! Теперь я читаю этот канал и обновляю сайт. Напиши !помощь, чтобы увидеть команды.");
+        await safeReply(io, "🤖 Журнальный бот на связи! Теперь я читаю этот канал и обновляю сайт. Напиши !помощь — покажу команды.");
     } else if (process.env.GITHUB_EVENT_NAME === "workflow_dispatch" && messages.length === 0) {
         await safeReply(io, "🤖 Проверил канал — новых команд нет.");
     }
 
+    if (replyFailures > 0) {
+        console.error("");
+        console.error("ОШИБКА: изменения бот сохранил, но в Discord не смог отправить " +
+            replyFailures + " " + plural(replyFailures, "ответ", "ответа", "ответов") + ".");
+        console.error("Причина — в строках выше рядом со словами «не удалось ответить».");
+        console.error("Чаще всего бот не имеет права «Отправка сообщений» (Send Messages)");
+        console.error("в этом канале. Как выдать: настройки канала (шестерёнка) →");
+        console.error("«Права доступа» → добавить бота → «Отправка сообщений» = Разрешить.");
+        process.exitCode = 1;
+    }
     if (!result.ok) {
         process.exitCode = 1;
     }
+
+    closePresence(presence);
 }
 
 /* -------------------------- самопроверка -------------------------- */
@@ -1310,6 +1509,9 @@ module.exports = {
     handleMessages,
     finishShift,
     loadJson,
+    checkCanSpeak,
+    openPresence,
+    closePresence,
     HELP_TEXT,
     LOGS_PATH,
     RESOURCES_PATH,
