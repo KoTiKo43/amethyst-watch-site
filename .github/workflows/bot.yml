@@ -1,0 +1,41 @@
+# Расписание бота: каждые ~15 минут GitHub сам запускает скрипт,
+# который читает новые команды из Discord и обновляет data/*.json.
+# Кнопка "Run workflow" на вкладке Actions запускает его немедленно.
+name: Бот журнала
+
+on:
+  schedule:
+    # Запуск в минуты 7, 22, 37 и 52 каждого часа (по UTC).
+    # Некруглые минуты выбраны специально: на "ровное" время
+    # у GitHub больше нагрузки, и запуск может задержаться.
+    - cron: "7,22,37,52 * * * *"
+  # Ручной запуск кнопкой — для проверки и "выполнить сейчас"
+  workflow_dispatch:
+
+# Если предыдущий запуск ещё не закончился, новый ждёт очереди,
+# а не падает и не работает параллельно с ним
+concurrency:
+  group: journal-bot
+  cancel-in-progress: false
+
+# Разрешение делать коммиты в репозиторий
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Обработать команды из Discord
+        run: node bot/update.js
+        env:
+          # Токен бота: секрет
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          # ID канала с командами: переменная
+          BOT_CHANNEL_ID: ${{ vars.BOT_CHANNEL_ID }}
+          # Часовой пояс для дат "сегодня"
+          BOT_TZ: ${{ vars.BOT_TZ }}
