@@ -436,6 +436,7 @@ async function api(path, options, attempt) {
             Authorization: "Bot " + TOKEN,
             ...(options.body ? { "Content-Type": "application/json" } : {}),
         },
+        body: options.body,
     });
     if (res.status === 429 && attempt < 4) {
         const data = await res.json().catch(() => ({}));
