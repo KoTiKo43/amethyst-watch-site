@@ -7,19 +7,25 @@
  * Как это работает. Скрипт:
  *
  *   1. читает из Discord новые сообщения канала для команд;
- *   2. выполняет их (!запись, !ресурсы, !постройка и т.д.), правя
- *      data/logs.json, data/resources.json и data/buildings.json;
- *   3. делает коммит и отправляет его в репозиторий — после этого
+ *   2. выполняет их (!запись, !ресурсы, !постройка, !эффекты,
+ *      !картинка, !открывает и т.д.), правя data/logs.json,
+ *      data/resources.json и data/buildings.json;
+ *   3. делает коммит и отправляет его в репозиторий - после этого
  *      GitHub Pages сам пересобирает сайт;
  *   4. отвечает в канале: реакция "V" на выполненную команду,
  *      "X" на ошибку, плюс сообщение с пояснением.
  *
+ *   Картинки ГМ присылает вложением к сообщению с командой
+ *   !картинка: бот скачивает файл с серверов Discord, сохраняет
+ *   в img/settlement/ и прописывает путь в buildings.json.
+ *   Загружать файлы на GitHub руками и знать пути не нужно.
+ *
  *   Перед работой бот проверяет, что ему разрешено писать в канал.
- *   Если нет — останавливается с подсказкой, как выдать право, а
+ *   Если нет - останавливается с подсказкой, как выдать право, а
  *   команды остаются в канале непрочитанными и выполнятся после
  *   починки (поэтому они не "сгорают" молча, без ответа).
  *
- *   Если ответить не удалось уже по ходу работы — бот не молчит:
+ *   Если ответить не удалось уже по ходу работы - бот не молчит:
  *   в конце запуска пишет причину, и запуск в Actions становится
  *   красным, чтобы это было видно без чтения журнала.
  *
@@ -31,6 +37,7 @@
  * Пока скрипт не запущен, команды не пропадают: они остаются в
  * канале как обычные сообщения и будут выполнены при следующем
  * запуске. Удалённое до запуска сообщение не выполняется вовсе.
+ * Это и есть "буферизация" - машина, работающая 24/7, не нужна.
  *
  * Чтобы одно и то же сообщение не выполнялось дважды, скрипт
  * хранит в bot/state.json отметку (id последнего обработанного
@@ -38,7 +45,8 @@
  *
  * Отмена (!отмена) устроена через git revert: бот находит свой
  * последний коммит с данными и делает обратный коммит, поэтому
- * ручные правки файлов позже не затираются.
+ * ручные правки файлов позже не затираются. Картинки ездят в том
+ * же коммите, что и данные, - отмена убирает и их.
  *
  * Устанавливать библиотеки не нужно: используется Node.js 24
  * (встроенный fetch) и git, уже имеющийся на машине Actions.
@@ -93,6 +101,19 @@ const BRANCH = process.env.GITHUB_REF_NAME || "main";
  * защита от внезапно разросшегося канала. Остальное - со
  * следующего запуска. */
 const MAX_MESSAGES_PER_SHIFT = 500;
+
+/* Куда класть картинки, присланные вложениями (команда !картинка).
+ * Если у сайта другая папка картинок поселения - поправь здесь. */
+const IMAGES_DIR = "img/settlement";
+
+/* Верхний предел размера картинки-вложения. Discord обычно сам
+ * сжимает скриншоты до пары мегабайт, но большие файлы раздувают
+ * репозиторий - больше 8 МБ не берём. */
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+/* Сколько картинок-вложений берём из одного сообщения (для галереи
+ * можно прислать сразу несколько). */
+const MAX_ATTACHMENTS_PER_MESSAGE = 10;
 
 /* ---------------------- мелкие помощники -------------------------- */
 
@@ -457,6 +478,112 @@ function matchBuilding(ctx, query) {
     return null;
 }
 
+/* Отделяет имя постройки от хвоста команды. Имена бывают
+ * многословные ("Бар Тёплого ветра"), а после имени в командах
+ * !эффекты/!картинка/!открывает ещё что-то есть (заголовок
+ * таблицы, "справка", название галереи). Перебираем разрезы от
+ * самого длинного имени к короткому: первый, где имя находится
+ * однозначно, и есть правильный. Вернёт { target, tail } либо
+ * { target: null, ambiguous, tail } - что нашлось вместо него. */
+function splitTargetTail(ctx, rest) {
+    const tokens = String(rest).split(/\s+/).filter(Boolean);
+    /* Сначала пробуем всю строку как имя: хвоста может не быть
+     * вовсе ("!картинка Конюшни" - это баннер, а не "не понял") */
+    const whole = matchTarget(ctx, tokens.join(" "));
+    if (whole && whole.target) {
+        return { target: whole.target, tail: "" };
+    }
+    let ambiguous = (whole && whole.ambiguous) || null;
+    for (let i = tokens.length - 1; i >= 1; i--) {
+        const found = matchTarget(ctx, tokens.slice(0, i).join(" "));
+        if (found && found.target) {
+            return { target: found.target, tail: tokens.slice(i).join(" ") };
+        }
+        if (found && found.ambiguous && !ambiguous) {
+            ambiguous = found.ambiguous;
+        }
+    }
+    return { target: null, tail: tokens.join(" "), ambiguous };
+}
+
+/* Заголовок таблицы эффектов. Короткие слова "активные" и
+ * "пассивные" разворачиваются в полные подписи, как на сайте;
+ * остальное - свободный заголовок ("Добыча", "Особые услуги"...).
+ * Кавычки вокруг своего заголовка снимаем. */
+const EFFECTS_CAPTION_ALIAS = {
+    "активные": "Активные эффекты", "активный": "Активные эффекты",
+    "активные эффекты": "Активные эффекты", "активный эффект": "Активные эффекты",
+    "active": "Активные эффекты",
+    "пассивные": "Пассивные эффекты", "пассивный": "Пассивные эффекты",
+    "пассивные эффекты": "Пассивные эффекты", "пассивный эффект": "Пассивные эффекты",
+    "passive": "Пассивные эффекты",
+};
+
+function parseEffectsCaption(word) {
+    const w = normRu(word);
+    if (EFFECTS_CAPTION_ALIAS[w]) return EFFECTS_CAPTION_ALIAS[w];
+    const quoted = String(word).trim().match(/^[«"'](.+)[»"']$/);
+    return (quoted ? quoted[1] : String(word)).trim();
+}
+
+/* Обратное превращение для показа: заголовок из JSON превращаем
+ * в слово для команды, чтобы ответ бота можно было скопировать,
+ * поправить и отправить обратно. */
+function captionShort(caption) {
+    const w = normRu(caption);
+    if (w === "активные эффекты") return "активные";
+    if (w === "пассивные эффекты") return "пассивные";
+    return String(caption || "").trim();
+}
+
+/* Разбор строк таблицы эффектов (всё после строки команды):
+ * первая непустая строка - колонки, остальные - строки данных.
+ * Ячейки разделяются вертикальной чертой "|". Страница требует,
+ * чтобы в каждой строке было ровно столько ячеек, сколько
+ * колонок, - проверяем сразу и объясняем, где не сошлось.
+ * Возвращает { columns, rows } либо { error }. */
+function parseEffectsTableLines(lines) {
+    const rows = [];
+    let columns = null;
+    let lineNo = 0;
+    for (const raw of lines) {
+        lineNo++;
+        const line = String(raw).replace(/\r/g, "").trim();
+        if (!line) continue;
+        const cells = line.split("|").map((c) => c.trim());
+        if (columns === null) {
+            columns = cells;
+            if (columns.some((c) => c === "")) {
+                return { error: "в строке с колонками есть пустая ячейка - проверь разделители |" };
+            }
+        } else if (cells.length !== columns.length) {
+            return {
+                error: "строка " + (lineNo + 1) + " сообщения: " + cells.length + " " +
+                    plural(cells.length, "ячейка", "ячейки", "ячеек") + " вместо " + columns.length +
+                    " (колонок в шапке). Проверь количество «|» в строке",
+            };
+        } else {
+            rows.push(cells);
+        }
+    }
+    if (columns === null) {
+        return { error: "после команды нужны строки таблицы: сначала колонки, потом данные - пример в !помощь" };
+    }
+    if (rows.length === 0) {
+        return { error: "в таблице нет строк с данными - первая строка это колонки, дальше сами данные" };
+    }
+    return { columns, rows };
+}
+
+/* Таблицы эффектов постройки одним списком: в buildings.json
+ * эффекты бывают и одной таблицей-объектом, и массивом - бот
+ * всегда пишет массивом, но читать обязан оба варианта */
+function effectsListOf(building) {
+    return Array.isArray(building.effects)
+        ? building.effects
+        : (building.effects ? [building.effects] : []);
+}
+
 /* Поля формы для "!постройка/!улучшение новая|изменить": каждая
  * строка - "поле: значение", поле - по-русски или ключом из JSON. */
 const FIELD_ALIASES = {
@@ -471,24 +598,46 @@ const FIELD_ALIASES = {
     "параметры": ["параметры", "параметр", "бонусы", "params"],
     "заметки": ["заметки", "заметка", "notes"],
     "требует": ["требует", "требования", "требуются", "зависимости"],
+    "требует параметры": ["требует параметры", "требует параметр",
+        "требует-параметры", "требует-параметр", "требуются параметры",
+        "требуются параметр"],
+    "договор": ["договор", "договоры", "контракт", "контракты", "contracts"],
+    "доп-условия": ["доп-условия", "допусловия", "условия", "прочее", "other"],
+    "замещает": ["замещает", "заменяет", "замещение", "уровень", "paramsreplace"],
 };
-const FIELD_KEYS_RU = "название, статус, картинка, описание, материалы, золото, заслуги, персонал, параметры, заметки, требует";
+const FIELD_KEYS_RU = "название, статус, картинка, описание, материалы, золото, заслуги, персонал, параметры, заметки, требует, требует параметры, договор, доп-условия, замещает";
 const FIELD_BY_ALIAS = {};
 for (const [key, aliases] of Object.entries(FIELD_ALIASES)) {
     FIELD_BY_ALIAS[normRu(key)] = key;
     for (const a of aliases) FIELD_BY_ALIAS[normRu(a)] = key;
 }
 
+/* Поля формы "!открывает добавить": те же, что у построек, плюс
+ * "тип" (Вариант обучения, Зачарование, Решение, Снаряжение...).
+ * Остальные поля построек (статус, картинка, требования...) для
+ * "Открывает" смысла не имеют - команда их честно отклонит */
+const UNLOCK_FIELD_ALIASES = Object.assign({}, FIELD_ALIASES, {
+    "тип": ["тип", "вид", "категория", "label"],
+});
+const UNLOCK_FIELD_BY_ALIAS = {};
+for (const [key, aliases] of Object.entries(UNLOCK_FIELD_ALIASES)) {
+    UNLOCK_FIELD_BY_ALIAS[normRu(key)] = key;
+    for (const a of aliases) UNLOCK_FIELD_BY_ALIAS[normRu(a)] = key;
+}
+const UNLOCK_ALLOWED_KEYS = ["тип", "название", "материалы", "золото", "заслуги", "заметки"];
+
 /* Строки формы (всё после первой строки команды). Возвращает
- * { fields: {поле: значение}, unknown: [строки] } либо { error }. */
-function parseFormLines(lines) {
+ * { fields: {поле: значение}, unknown: [строки] } либо { error }.
+ * byAlias - какая карта полей (у построек и у "Открывает" они разные). */
+function parseFormLines(lines, byAlias) {
+    const map = byAlias || FIELD_BY_ALIAS;
     const fields = {};
     const unknown = [];
     for (const raw of lines) {
         const line = String(raw).replace(/\r/g, "").trim();
         if (!line) continue;
         const m = line.match(/^([^:]{1,40}?)\s*:\s*(.*)$/);
-        const key = m ? FIELD_BY_ALIAS[normRu(m[1])] : null;
+        const key = m ? map[normRu(m[1])] : null;
         if (!key) {
             unknown.push(line);
             continue;
@@ -499,6 +648,19 @@ function parseFormLines(lines) {
         fields[key] = m[2].trim();
     }
     return { fields, unknown };
+}
+
+/* "нет", "без", прочее отсутствие значения в поле формы */
+function isNoWord(value) {
+    return ["нет", "нету", "без", "none", "-", "—"].includes(normRu(value));
+}
+
+/* Да/нет из поля формы ("замещает: да"). Всё прочее - null */
+function parseYesNo(value) {
+    const w = normRu(value);
+    if (["да", "yes", "true", "верно"].includes(w)) return true;
+    if (["нет", "no", "false", "не"].includes(w)) return false;
+    return null;
 }
 
 /* Число из значения формы: "3000", "3 000", "1.5". Не число - null. */
@@ -512,7 +674,7 @@ function numberErrorText(field, value) {
     return field + ": не понял число «" + value + "» — пример: 3000 (можно с пробелами: 3 000)";
 }
 
-/* Параметры лагеря: "Военное дело +1, Торговля +1" -> массив
+/* Параметры лагеря: "Военное дело +1, Торговля +1" → массив
  * [{ name, bonus }], как в buildings.json (bonus - число!). */
 function parseParamsValue(value) {
     const out = [];
@@ -536,6 +698,30 @@ function paramsLine(params) {
     return params.map((p) => p.name + " " + (p.bonus >= 0 ? "+" : "") + p.bonus).join(", ");
 }
 
+/* Требования-параметры: "Достаток 3, Военное дело 2" ->
+ * [{ name, min }] для requirements.params. Порог - просто число
+ * (сайт сравнит его с живой суммой лагеря и напишет "0 из 3"). */
+function parseReqParamsValue(value) {
+    const out = [];
+    for (const chunk of String(value).split(",")) {
+        const part = chunk.trim();
+        if (!part) continue;
+        const m = part.match(/^(.+?)\s*(?:>=|≥)?\s*(\d+)$/);
+        if (!m) {
+            return { error: "не понял параметр «" + part + "» — пример: требует параметры: Достаток 3, Военное дело 2" };
+        }
+        const min = Number(m[2]);
+        if (min < 0) {
+            return { error: "порог параметра не бывает отрицательным" };
+        }
+        out.push({ name: m[1].trim(), min });
+    }
+    if (out.length === 0) {
+        return { error: "пусто — пример: требует параметры: Достаток 3, Военное дело 2" };
+    }
+    return { params: out };
+}
+
 /* Реестр "Параметры лагеря" живёт в settlement.html (data-param).
  * Читаем его, чтобы поймать опечатку в имени параметра: параметра
  * нет в списке - бонус не отразится в сводке на странице. */
@@ -547,7 +733,7 @@ function knownCampParams() {
             set.add(m[1]);
         }
     } catch {
-        /* settlement.html рядом нет — проверка имён просто не сработает */
+        /* settlement.html рядом нет - проверка имён просто не сработает */
     }
     return set;
 }
@@ -567,7 +753,7 @@ function checkImagePath(value) {
     return /^https?:\/\//i.test(v) ? true : fs.existsSync(v);
 }
 
-/* !статус Название | статус — разделителем может быть | или :,
+/* !статус Название | статус - разделителем может быть | или :,
  * берём последний из них в строке. */
 function splitStatusArg(rest) {
     let cut = -1;
@@ -654,6 +840,22 @@ function buildFormExtras(fields, buildings, warnings) {
         req.buildings = names;
         hasReq = true;
     }
+    if (fields["требует параметры"] !== undefined && !isNoWord(fields["требует параметры"])) {
+        const parsed = parseReqParamsValue(fields["требует параметры"]);
+        if (parsed.error) return { error: parsed.error };
+        for (const p of parsed.params) paramWarning(p.name, warnings);
+        req.params = parsed.params;
+        hasReq = true;
+    }
+    if (fields["договор"] !== undefined && !isNoWord(fields["договор"])) {
+        req.contracts = fields["договор"].split(",").map((s) => s.trim()).filter(Boolean);
+        hasReq = true;
+    }
+    if (fields["доп-условия"] !== undefined && !isNoWord(fields["доп-условия"])) {
+        /* фразы бывают с запятыми - делим точкой с запятой */
+        req.other = fields["доп-условия"].split(";").map((s) => s.trim()).filter(Boolean);
+        hasReq = true;
+    }
     if (hasReq) patch.requirements = req;
 
     if (fields["параметры"] !== undefined) {
@@ -725,6 +927,115 @@ function pushWithRetry() {
         return true;
     }
     return false;
+}
+
+/* ------------------------- картинки ------------------------------- */
+
+/* Расширение файла из типа вложения (content_type), а если Discord
+ * его не сказал - из имени файла. Не картинка вовсе - null. */
+function imageExt(att) {
+    const byType = {
+        "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
+        "image/webp": ".webp", "image/avif": ".avif",
+    };
+    const type = String(att.content_type || "").toLowerCase();
+    if (byType[type]) return byType[type];
+    if (type && !type.startsWith("image/")) return null;
+    const m = String(att.filename || "").toLowerCase()
+        .match(/\.(png|jpe?g|gif|webp|avif|bmp)$/);
+    if (!m) return null;
+    return m[1] === "jpeg" ? ".jpg" : "." + m[1];
+}
+
+/* Скачивает картинку-вложение и возвращает { buffer, ext }.
+ * Ошибки - обычным Error с человеческим текстом: команда поймает
+ * и покажет в Discord. Размер проверяем до скачивания. */
+async function fetchImageAttachment(att) {
+    if (att.content_type && !String(att.content_type).toLowerCase().startsWith("image/")) {
+        throw new Error("вложение «" + (att.filename || "?") + "» не картинка (бот умеет только картинки)");
+    }
+    const ext = imageExt(att);
+    if (!ext) {
+        throw new Error("не понял формат файла «" + (att.filename || "?") + "» - пришли png, jpg, gif или webp");
+    }
+    if (att.size && att.size > MAX_IMAGE_BYTES) {
+        throw new Error("картинка «" + (att.filename || "?") + "» весит " +
+            Math.round(att.size / 1024 / 1024) + " МБ - это много для репозитория, сожми до 8 МБ");
+    }
+    const res = await fetch(att.url);
+    if (!res.ok) {
+        throw new Error("не смог скачать вложение с серверов Discord (HTTP " + res.status + ") - попробуй прислать ещё раз");
+    }
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.length > MAX_IMAGE_BYTES) {
+        throw new Error("картинка «" + (att.filename || "?") + "» весит " +
+            Math.round(buffer.length / 1024 / 1024) + " МБ - сожми до 8 МБ");
+    }
+    return { buffer, ext };
+}
+
+/* Пишет скачанную картинку в репозиторий и запоминает путь:
+ * коммит в конце смены заберёт её вместе с данными, а !отмена
+ * внутри смены - уберёт с диска */
+function placeImageFile(ctx, filePath, buffer) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, buffer);
+    ctx.imageFiles.push(filePath);
+    ctx.counts.images++;
+}
+
+/* Убирает последствия ещё не закоммиченных картинок этой смены:
+ * новые файлы удаляет, перезаписанные - восстанавливает из git */
+function discardImageFiles(ctx) {
+    for (const p of ctx.imageFiles) {
+        if (!gitOk(["checkout", "HEAD", "--", p])) {
+            try {
+                fs.rmSync(p);
+            } catch {
+                /* файла уже нет - не страшно */
+            }
+        }
+    }
+    ctx.imageFiles = [];
+}
+
+/* Путь баннера: img/settlement/<слаг постройки><расширение>.
+ * Файл с таким именем уже бывает - перезаписываем, это и есть
+ * "заменить картинку" */
+function bannerImagePath(building, ext) {
+    return IMAGES_DIR + "/" + slugOf(building.name) + ext;
+}
+
+/* Путь справочной картинки (листовка, свиток с услугами) */
+function referenceImagePath(building, ext) {
+    return IMAGES_DIR + "/" + slugOf(building.name) + "-справка" + ext;
+}
+
+/* Папка галереи постройки. Если галерея уже с картинками - кладём
+ * новые рядом со старыми, чтобы всё было в одном месте; для новой
+ * галереи - своя папка img/settlement/<слаг постройки> */
+function galleryDir(building, gallery) {
+    const images = (gallery && Array.isArray(gallery.images)) ? gallery.images : [];
+    for (const im of images) {
+        const src = typeof im === "string" ? im : (im && im.src);
+        if (src) {
+            const dir = path.dirname(String(src));
+            if (dir && dir !== "." && dir !== "/") return dir;
+        }
+    }
+    return IMAGES_DIR + "/" + slugOf(building.name);
+}
+
+/* Свободное имя для новой картинки галереи: 01.png, 02.png...
+ * Существующие не трогаем, пропускаем занятые номера */
+function nextGalleryPath(dir, ext) {
+    let n = 1;
+    while (n < 999) {
+        const candidate = dir + "/" + String(n).padStart(2, "0") + ext;
+        if (!fs.existsSync(candidate)) return candidate;
+        n++;
+    }
+    return dir + "/" + Date.now() + ext;
 }
 
 /* --------------------------- Discord ------------------------------ */
@@ -801,7 +1112,7 @@ async function checkCanSpeak() {
     }
 }
 
-/* ------------------ статус «В сети» на время смены ----------------- */
+/* ------------------ статус "В сети" на время смены ----------------- */
 
 /* Бот не держит с Discord постоянного подключения, поэтому в списке
  * участников он всегда выглядит "не в сети" - работе это не мешает.
@@ -893,14 +1204,14 @@ async function openPresence() {
     return closer;
 }
 
-/* Конец смены: аккуратно закрываем соединение, бот снова «не в сети». */
+/* Конец смены: аккуратно закрываем соединение, бот снова "не в сети". */
 function closePresence(closer) {
     if (!closer) return;
     closer.stopTimers();
     if (closer.ws) {
         try {
             closer.ws.close(1000, "смена окончена");
-        } catch { /* уже закрыто — не страшно */ }
+        } catch { /* уже закрыто - не страшно */ }
     }
 }
 
@@ -986,8 +1297,12 @@ function createCtx() {
         logsDirty: false,
         resDirty: false,
         buildingsDirty: false,
+        /* Картинки, скачанные вложениями за эту смену: попадут
+         * в тот же коммит, что и данные; !отмена внутри смены
+         * их уберёт с диска */
+        imageFiles: [],
         changes: [],
-        counts: { added: 0, edited: 0, deleted: 0, resources: 0, buildings: 0 },
+        counts: { added: 0, edited: 0, deleted: 0, resources: 0, buildings: 0, images: 0 },
         undoInShift: 0,
         pendingReverts: [],
         lastId: null,
@@ -1081,17 +1396,43 @@ const HELP_TEXT = [
     "!постройка новая + поля с новых строк (перенос строки — Shift+Enter):",
     "название: Кузница",
     "статус: проект",
-    "картинка: img/settlement/имя.jpg",
     "описание: текст",
     "материалы: 3000",
     "золото: 500",
     "персонал: 10",
     "параметры: Военное дело +1, Торговля +1",
-    "заметки: одна; вторая",
     "требует: Каменный карьер, Кузница",
+    "требует параметры: Достаток 3, Военное дело 2",
+    "договор: Договор о сотрудничестве с «Аванпост Север»",
+    "доп-условия: нет дефицита; шаман жив",
+    "заметки: одна; вторая",
     "!постройка изменить Конюшни + те же поля (кроме названия)",
     "!постройка удалить Конюшни",
-    "!улучшение новая Система укреплений + поля (название, статус, материалы...)",
+    "!улучшение новая Система укреплений + поля (для уровня, который пишет новый итог параметров, а не прирост — строка «замещает: да»)",
+    "",
+    "**Эффекты (таблицы в карточке):**",
+    "!эффекты Конюшни — показать (готовым к копированию)",
+    "!эффекты добавить Конюшни активные",
+    "Эффект | Базовый | Улучшенный",
+    "Отдых конюхов | 5 | 7",
+    "(первая строка — колонки, ячейки через |; заголовок: активные / пассивные / своё название; такая же таблица уже есть — заменится)",
+    "!эффекты удалить Конюшни активные",
+    "",
+    "**Картинки (файл прикрепи к сообщению с командой):**",
+    "!картинка Конюшни — баннер карточки (вложение = картинка)",
+    "!картинка Конюшни справка Подпись — справочная картинка",
+    "!картинка Конюшни галерея Название — добавить в галерею (можно несколько файлов сразу)",
+    "!картинка Конюшни — без вложения покажет, какие картинки уже есть",
+    "!картинка Конюшни убрать баннер / справка / галерея Название 3",
+    "",
+    "**Открывает (обучение, зачарования, снаряжение):**",
+    "!открывает Госпиталь — показать",
+    "!открывает добавить Госпиталь",
+    "тип: Вариант обучения",
+    "название: Тренировка Первой Помощи",
+    "заслуги: 5000",
+    "заметки: Медицина +2; с Преимуществом",
+    "!открывает удалить Госпиталь Тренировка Первой Помощи",
     "",
     "!отмена — отменить последнее изменение бота",
     "",
@@ -1152,16 +1493,19 @@ async function handleCommand(ctx, io, message, text) {
     const name = (firstLine.split(/\s+/)[0] || "").toLowerCase();
     const rest = firstLine.slice(name.length).trim();
 
-    /* "!постройка/!улучшение новая|изменить" - единственные команды,
-     * понимающие поля на следующих строках (форма). */
-    const owner = (name === "постройка" || name === "улучшение") ? name : null;
+    /* Многострочные "формы" понимают !постройка/!улучшение (поля
+     * построчно), !эффекты (строки таблицы) и !открывает (поля
+     * элемента "Открывает"). У остальных команд перенос строки -
+     * ошибка, и мы говорим об этом сразу. */
+    const owner = ["постройка", "улучшение", "эффекты", "эффект", "открывает"].includes(name) ? name : null;
     const sub = owner ? (rest.split(/\s+/)[0] || "").toLowerCase() : "";
-    const isFormCommand = !!owner && ["новая", "новую", "новый", "добавить", "добавь",
-        "изменить", "поменять", "обновить", "обнови", "поправить"].includes(sub);
+    const isFormCommand = !!owner &&
+        ["новая", "новую", "новый", "добавить", "добавь",
+            "изменить", "поменять", "обновить", "обнови", "поправить"].includes(sub);
 
     if (hasForm && !isFormCommand) {
         await commandError(io, message,
-            "команда должна быть одной строкой, без переносов (поля с новых строк понимают только !постройка и !улучшение)");
+            "команда должна быть одной строкой, без переносов (поля и таблицы с новых строк понимают только !постройка, !улучшение, !эффекты и !открывает)");
         return;
     }
 
@@ -1170,7 +1514,7 @@ async function handleCommand(ctx, io, message, text) {
         case "help":
         case "команды":
             await safeReact(io, message.id, "✅");
-            await safeReply(io, HELP_TEXT);
+            await safeReplyChunked(io, HELP_TEXT);
             return;
 
         case "журнал":
@@ -1223,6 +1567,18 @@ async function handleCommand(ctx, io, message, text) {
 
         case "статус":
             return statusCommand(ctx, io, message, rest);
+
+        case "эффекты":
+        case "эффект":
+            return effectsCommand(ctx, io, message, rest, formLines);
+
+        case "картинка":
+        case "картинки":
+        case "фото":
+            return imageCommand(ctx, io, message, rest);
+
+        case "открывает":
+            return unlocksCommand(ctx, io, message, rest, formLines);
 
         case "отмена":
             return undoCommand(ctx, io, message);
@@ -1442,6 +1798,621 @@ async function resourcesCommand(ctx, io, message, rest) {
         " (было " + current + ").");
 }
 
+/* ---------------- команды: эффекты (таблицы) ---------------------- */
+
+/* Общая ошибка "имя не отделилось от хвоста команды": его пишем
+ * одинаково для эффектов, картинок и "Открывает" */
+async function splitTargetError(io, message, ctx, rest, split, whatNext) {
+    if (split.ambiguous) {
+        return commandError(io, message,
+            "«" + rest + "» подходит сразу нескольким:\n" +
+            split.ambiguous.map((s) => "• " + s).join("\n") + "\n— уточни название");
+    }
+    const whole = matchTarget(ctx, rest);
+    if (whole && whole.target) {
+        return commandError(io, message,
+            "после названия «" + whole.target.name + "» " + whatNext);
+    }
+    return targetNotFound(io, message, ctx, rest, whole);
+}
+
+async function effectsCommand(ctx, io, message, rest, formLines) {
+    const issue = buildingsIssue(ctx);
+    if (issue) return commandError(io, message, issue);
+
+    const sub = (rest.split(/\s+/)[0] || "").toLowerCase();
+    const subRest = rest.slice(sub.length).trim();
+
+    if (["добавить", "добавь", "новая", "новую", "новый", "изменить",
+        "обновить", "поправить", "заменить"].includes(sub)) {
+        return effectsAddCommand(ctx, io, message, subRest, formLines);
+    }
+    if (["удалить", "убрать", "убери", "снести"].includes(sub)) {
+        return effectsDeleteCommand(ctx, io, message, subRest);
+    }
+    return effectsShowCommand(ctx, io, message, rest);
+}
+
+/* Показ таблиц эффектов в формате, который можно скопировать,
+ * поправить и отправить обратно - бот поймёт свою же выдачу */
+async function effectsShowCommand(ctx, io, message, rest) {
+    if (!rest) {
+        return commandError(io, message, "укажи постройку — пример: !эффекты Конюшни");
+    }
+    const found = matchTarget(ctx, rest);
+    if (!found || found.ambiguous) return targetNotFound(io, message, ctx, rest, found);
+    const t = found.target;
+    if (t.kind === "upgrade") {
+        return commandError(io, message,
+            "у улучшений таблиц эффектов не бывает — эффекты живут у самой постройки «" + t.building.name + "»");
+    }
+    const b = t.building;
+    const list = effectsListOf(b);
+
+    const lines = ["Эффекты «" + b.name + "» — " +
+        (list.length ? list.length + " " + plural(list.length, "таблица", "таблицы", "таблиц") : "пока пусто") + "."];
+    if (list.length === 0) {
+        lines.push("Добавить: !эффекты добавить " + b.name + " активные (или пассивные), а дальше строки таблицы — пример в !помощь");
+    } else {
+        lines.push("");
+        lines.push("Чтобы поправить — скопируй готовое ниже, исправь и отправь:");
+        for (const table of list) {
+            lines.push("");
+            lines.push("!эффекты добавить " + b.name + " " + captionShort(table.caption || "эффекты"));
+            lines.push((table.columns || []).join(" | "));
+            for (const row of table.rows || []) {
+                lines.push(row.join(" | "));
+            }
+        }
+        lines.push("");
+        lines.push("Удалить таблицу: !эффекты удалить " + b.name + " " +
+            list.map((tb) => captionShort(tb.caption || "эффекты")).join(" или "));
+    }
+    await safeReact(io, message.id, "✅");
+    await safeReplyChunked(io, lines.join("\n"));
+}
+
+async function effectsAddCommand(ctx, io, message, rest, formLines) {
+    const split = splitTargetTail(ctx, rest);
+    if (!split.target) {
+        return splitTargetError(io, message, ctx, rest, split,
+            "укажи заголовок таблицы: активные, пассивные или своё название — пример: !эффекты добавить Конюшни активные");
+    }
+    const t = split.target;
+    if (t.kind === "upgrade") {
+        return commandError(io, message,
+            "у улучшений таблиц эффектов не бывает — эффекты живут у самой постройки «" + t.building.name + "»");
+    }
+    const caption = parseEffectsCaption(split.tail);
+    if (!caption) {
+        return commandError(io, message,
+            "укажи заголовок таблицы: активные, пассивные или своё название — пример: !эффекты добавить " + t.name + " активные");
+    }
+    const table = parseEffectsTableLines(formLines);
+    if (table.error) return commandError(io, message, table.error);
+
+    const b = t.building;
+    const list = effectsListOf(b);
+    const entry = { caption, columns: table.columns, rows: table.rows };
+    const existing = list.findIndex((tb) => normRu(tb.caption || "") === normRu(caption));
+    const replaced = existing >= 0;
+    if (replaced) {
+        list[existing] = entry;
+    } else {
+        list.push(entry);
+    }
+    b.effects = list;
+
+    saveBuildings(ctx);
+    ctx.counts.buildings++;
+    ctx.changes.push("эффекты «" + b.name + "»: таблица «" + caption + "»");
+
+    await safeReact(io, message.id, "✅");
+    await safeReply(io, (replaced ? "Обновил таблицу" : "Добавил таблицу") +
+        " «" + caption + "» у «" + b.name + "»: колонок — " + table.columns.length +
+        ", строк — " + table.rows.length + ". Посмотреть как получилось: !эффекты " + b.name);
+}
+
+async function effectsDeleteCommand(ctx, io, message, rest) {
+    const split = splitTargetTail(ctx, rest);
+    if (!split.target) {
+        return splitTargetError(io, message, ctx, rest, split,
+            "укажи заголовок таблицы, которую убрать: активные, пассивные или своё название");
+    }
+    const t = split.target;
+    if (t.kind === "upgrade") {
+        return commandError(io, message,
+            "у улучшений таблиц эффектов не бывает — эффекты живут у самой постройки «" + t.building.name + "»");
+    }
+    const caption = parseEffectsCaption(split.tail);
+    const b = t.building;
+    const list = effectsListOf(b);
+    const existing = list.findIndex((tb) => normRu(tb.caption || "") === normRu(caption));
+    if (existing < 0) {
+        return commandError(io, message,
+            "у «" + b.name + "» нет таблицы «" + caption + "»" +
+            (list.length ? ". Есть: " + list.map((tb) => "«" + (tb.caption || "эффекты") + "»").join(", ") : " вовсе") +
+            ". Список: !эффекты " + b.name);
+    }
+    list.splice(existing, 1);
+    if (list.length === 0) {
+        delete b.effects;
+    } else {
+        b.effects = list;
+    }
+
+    saveBuildings(ctx);
+    ctx.counts.buildings++;
+    ctx.changes.push("удалена таблица эффектов «" + caption + "» (у " + b.name + ")");
+
+    await safeReact(io, message.id, "✅");
+    await safeReply(io, "Удалил таблицу «" + caption + "» у «" + b.name + "»" +
+        (list.length ? " (осталось: " + list.length + ")" : "") + ". Вернуть можно: !отмена");
+}
+
+/* ---------------- команды: картинки ------------------------------- */
+
+/* Ответы с подсказкой, как пользоваться командой картинок */
+const IMAGE_HELP_LINES = [
+    "Картинки приходят вложением к сообщению с командой (скрепка/плюс рядом с полем ввода):",
+    "!картинка Конюшни — баннер карточки",
+    "!картинка Конюшни справка Подпись — справочная картинка (листовка, свиток с услугами)",
+    "!картинка Конюшни галерея Название — добавить в галерею (можно несколько файлов сразу)",
+    "!картинка Конюшни убрать баннер / справка / галерея Название 3",
+].join("\n");
+
+async function imageCommand(ctx, io, message, rest) {
+    const issue = buildingsIssue(ctx);
+    if (issue) return commandError(io, message, issue);
+    if (!rest) {
+        return commandError(io, message, "укажи постройку.\n" + IMAGE_HELP_LINES);
+    }
+
+    const split = splitTargetTail(ctx, rest);
+    if (!split.target) {
+        return splitTargetError(io, message, ctx, rest, split,
+            "дальше идёт подкоманда: баннер (или ничего), справка, галерея, убрать");
+    }
+    const t = split.target;
+    if (t.kind === "upgrade") {
+        return commandError(io, message, "у улучшений картинок не бывает — картинки живут у самой постройки");
+    }
+    const b = t.building;
+
+    const tailTokens = split.tail.split(/\s+/).filter(Boolean);
+    const sub = (tailTokens[0] || "").toLowerCase();
+    const tailRest = split.tail.slice((tailTokens[0] || "").length).trim();
+    const atts = Array.isArray(message.attachments)
+        ? message.attachments.filter((a) => a && a.url)
+        : [];
+
+    if (sub === "" || sub === "баннер" || sub === "баннером") {
+        if (atts.length === 0) return imageShowCommand(ctx, io, message, b);
+        return imageSetBannerCommand(ctx, io, message, b, atts, sub !== "");
+    }
+    if (sub === "справка" || sub === "справку") {
+        return imageSetReferenceCommand(ctx, io, message, b, atts, tailRest);
+    }
+    if (sub === "галерея" || sub === "галерею") {
+        if (!tailRest) {
+            return commandError(io, message,
+                "укажи название галереи — пример: !картинка " + b.name + " галерея Инфузии");
+        }
+        return imageAddToGalleryCommand(ctx, io, message, b, tailRest, atts);
+    }
+    if (["убрать", "удалить", "снести", "убери"].includes(sub)) {
+        return imageRemoveCommand(ctx, io, message, b, tailRest);
+    }
+    return commandError(io, message,
+        "не понял «" + tailTokens[0] + "» после названия. Возможно: баннер, справка, галерея или убрать.\n" + IMAGE_HELP_LINES);
+}
+
+/* Баннер: первое вложение сообщения */
+async function imageSetBannerCommand(ctx, io, message, b, atts, hadWord) {
+    let warning = "";
+    if (atts.length > 1) {
+        warning = "\n⚠️ Вложений несколько — взял первое, остальные проигнорировал.";
+    }
+    let img;
+    try {
+        img = await fetchImageAttachment(atts[0]);
+    } catch (e) {
+        return commandError(io, message, e.message);
+    }
+    const filePath = bannerImagePath(b, img.ext);
+    placeImageFile(ctx, filePath, img.buffer);
+
+    const had = b.image !== undefined;
+    b.image = filePath;
+    b.imageAlt = b.name; /* подпись для программ чтения с экрана */
+
+    saveBuildings(ctx);
+    ctx.changes.push("баннер «" + b.name + "»: " + filePath);
+
+    await safeReact(io, message.id, "✅");
+    await safeReply(io, (had ? "Заменил баннер" : "Поставил баннер") + " у «" + b.name + "» — " +
+        filePath + ". Сайт обновится через 1–3 минуты." + warning);
+}
+
+/* Справочная картинка: подпись - необязательный текст после слова "справка" */
+async function imageSetReferenceCommand(ctx, io, message, b, atts, caption) {
+    if (atts.length === 0) {
+        return commandError(io, message,
+            "прикрепи к сообщению картинку — она станет справочной (листовка, свиток с услугами)");
+    }
+    let warning = "";
+    if (atts.length > 1) {
+        warning = "\n⚠️ Вложений несколько — взял первое, остальные проигнорировал.";
+    }
+    let img;
+    try {
+        img = await fetchImageAttachment(atts[0]);
+    } catch (e) {
+        return commandError(io, message, e.message);
+    }
+    const filePath = referenceImagePath(b, img.ext);
+    placeImageFile(ctx, filePath, img.buffer);
+
+    const had = b.referenceImage !== undefined;
+    const ref = { src: filePath, alt: caption || b.name };
+    if (caption) ref.caption = caption;
+    b.referenceImage = ref;
+
+    saveBuildings(ctx);
+    ctx.changes.push("справочная картинка «" + b.name + "»: " + filePath);
+
+    await safeReact(io, message.id, "✅");
+    await safeReply(io, (had ? "Заменил справочную картинку" : "Добавил справочную картинку") +
+        " у «" + b.name + "»" + (caption ? " (подпись: " + caption + ")" : "") +
+        ". Сайт обновится через 1–3 минуты." + warning);
+}
+
+/* Галерея: все вложения сообщения (до 10) */
+async function imageAddToGalleryCommand(ctx, io, message, b, title, atts) {
+    if (atts.length === 0) {
+        return commandError(io, message,
+            "прикрепи к сообщению одну или несколько картинок — они попадут в галерею «" + title + "»");
+    }
+    if (atts.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+        return commandError(io, message,
+            "вложений " + atts.length + " — беру не больше " + MAX_ATTACHMENTS_PER_MESSAGE + " за раз, пришли двумя сообщениями");
+    }
+
+    let galleries = Array.isArray(b.galleries) ? b.galleries : [];
+    let gallery = galleries.find((x) => normRu(x.title || "") === normRu(title));
+    const created = !gallery;
+    if (created) {
+        gallery = { title, images: [] };
+        galleries.push(gallery);
+    }
+
+    /* Сначала скачиваем всё: если хоть одна картинка не получится -
+     * не поменяем ничего. Пути выдаём и записываем по одной штуке
+     * за раз - иначе двум вложениям достанется один путь "01.png" */
+    const images = [];
+    for (const att of atts) {
+        try {
+            images.push(await fetchImageAttachment(att));
+        } catch (e) {
+            return commandError(io, message, e.message);
+        }
+    }
+    const dir = galleryDir(b, gallery);
+    for (const im of images) {
+        const p = nextGalleryPath(dir, im.ext);
+        placeImageFile(ctx, p, im.buffer);
+        gallery.images.push({ src: p });
+    }
+    b.galleries = galleries;
+
+    saveBuildings(ctx);
+    ctx.changes.push("галерея «" + title + "» у «" + b.name + "»: +" + images.length);
+
+    await safeReact(io, message.id, "✅");
+    await safeReply(io, (created ? "Создал галерею" : "Добавил в галерею") +
+        " «" + title + "» у «" + b.name + "»: +" + images.length + " " +
+        plural(images.length, "картинка", "картинки", "картинок") +
+        " (всего " + gallery.images.length + "). Сайт обновится через 1–3 минуты.");
+}
+
+/* Убрать картинку: ссылка из buildings.json. Сам файл остаётся
+ * в репозитории - он ничего не ломает, а вдруг пригодится */
+async function imageRemoveCommand(ctx, io, message, b, tail) {
+    const tokens = tail.split(/\s+/).filter(Boolean);
+    const what = (tokens[0] || "").toLowerCase();
+    const rest = tail.slice((tokens[0] || "").length).trim();
+
+    if (what === "баннер" || what === "баннером") {
+        if (b.image === undefined) {
+            return commandError(io, message, "у «" + b.name + "» и так нет баннера");
+        }
+        delete b.image;
+        delete b.imageAlt;
+        saveBuildings(ctx);
+        ctx.counts.buildings++;
+        ctx.changes.push("убран баннер у «" + b.name + "»");
+        await safeReact(io, message.id, "✅");
+        await safeReply(io, "Убрал баннер у «" + b.name + "» — карточка останется без картинки сверху (файл в репозитории не трогаю).");
+        return;
+    }
+    if (what === "справка" || what === "справку") {
+        if (b.referenceImage === undefined) {
+            return commandError(io, message, "у «" + b.name + "» и так нет справочной картинки");
+        }
+        delete b.referenceImage;
+        saveBuildings(ctx);
+        ctx.counts.buildings++;
+        ctx.changes.push("убрана справочная картинка у «" + b.name + "»");
+        await safeReact(io, message.id, "✅");
+        await safeReply(io, "Убрал справочную картинку у «" + b.name + "».");
+        return;
+    }
+    if (what === "галерея" || what === "галерею") {
+        const galleries = Array.isArray(b.galleries) ? b.galleries : [];
+        if (galleries.length === 0) {
+            return commandError(io, message, "у «" + b.name + "» нет ни одной галереи");
+        }
+        let title = rest;
+        let num = null;
+        const last = title.split(/\s+/).pop() || "";
+        if (/^\d+$/.test(last)) {
+            num = Number(last);
+            title = title.slice(0, title.length - last.length).trim();
+        } else if (normRu(last) === "все" || normRu(last) === "всё") {
+            num = "all";
+            title = title.slice(0, title.length - last.length).trim();
+        }
+        if (!title) {
+            return commandError(io, message,
+                "укажи название галереи — пример: !картинка " + b.name + " убрать галерея " +
+                (galleries[0].title || "Галерея") + " 1");
+        }
+        const gallery = galleries.find((g) => normRu(g.title || "") === normRu(title));
+        if (!gallery) {
+            return commandError(io, message,
+                "галереи «" + title + "» нет. Есть: " +
+                galleries.map((g) => "«" + (g.title || "без названия") + "» (" + (g.images || []).length + ")").join(", "));
+        }
+        const images = gallery.images || [];
+        if (num === null) {
+            const list = images.map((im, i) => (i + 1) + ". " +
+                (typeof im === "string" ? im : (im.src || "?"))).join("\n");
+            return commandError(io, message,
+                "укажи номер картинки (или «все» — удалить галерею целиком):\n" + list);
+        }
+        if (num === "all") {
+            b.galleries = galleries.filter((g) => g !== gallery);
+            if (b.galleries.length === 0) delete b.galleries;
+            saveBuildings(ctx);
+            ctx.counts.buildings++;
+            ctx.changes.push("удалена галерея «" + title + "» (у " + b.name + ")");
+            await safeReact(io, message.id, "✅");
+            await safeReply(io, "Удалил галерею «" + title + "» целиком (" + images.length + " " +
+                plural(images.length, "картинка", "картинки", "картинок") + "). Файлы в репозитории оставил.");
+            return;
+        }
+        if (!Number.isInteger(num) || num < 1 || num > images.length) {
+            return commandError(io, message,
+                "в галерее «" + title + "» картинок: " + images.length + " — укажи номер от 1 до " + images.length);
+        }
+        const removed = images.splice(num - 1, 1)[0];
+        if (images.length === 0) {
+            b.galleries = galleries.filter((g) => g !== gallery);
+            if (b.galleries.length === 0) delete b.galleries;
+        }
+        saveBuildings(ctx);
+        ctx.counts.buildings++;
+        ctx.changes.push("удалена картинка №" + num + " из галереи «" + title + "»");
+        await safeReact(io, message.id, "✅");
+        await safeReply(io, "Удалил картинку №" + num + " (" +
+            (typeof removed === "string" ? removed : (removed.src || "?")) + ") из галереи «" + title + "».");
+        return;
+    }
+    return commandError(io, message,
+        "не понял «" + (tokens[0] || "") + "» — после «убрать» бывает: баннер, справка или галерея");
+}
+
+/* Показать, какие картинки уже есть у постройки */
+async function imageShowCommand(ctx, io, message, b) {
+    const lines = ["Картинки «" + b.name + "»:"];
+    lines.push("• баннер: " + (b.image || "нет"));
+    lines.push("• справка: " + (b.referenceImage ? b.referenceImage.src + (b.referenceImage.caption ? " («" + b.referenceImage.caption + "»)" : "") : "нет"));
+    const galleries = Array.isArray(b.galleries) ? b.galleries : [];
+    if (galleries.length === 0) {
+        lines.push("• галереи: нет");
+    } else {
+        for (const g of galleries) {
+            const images = (g.images || []);
+            lines.push("• галерея «" + (g.title || "без названия") + "» (" + images.length + "):");
+            images.forEach((im, i) => {
+                lines.push("    " + (i + 1) + ". " + (typeof im === "string" ? im : (im.src || "?")));
+            });
+        }
+    }
+    lines.push("");
+    lines.push("Поставить или заменить: прикрепи картинку и напиши !картинка " + b.name +
+        " (баннер), !картинка " + b.name + " справка Подпись или !картинка " + b.name + " галерея Название.");
+    await safeReact(io, message.id, "✅");
+    await safeReplyChunked(io, lines.join("\n"));
+}
+
+/* ---------------- команды: "Открывает" ---------------------------- */
+
+async function unlocksCommand(ctx, io, message, rest, formLines) {
+    const issue = buildingsIssue(ctx);
+    if (issue) return commandError(io, message, issue);
+
+    const sub = (rest.split(/\s+/)[0] || "").toLowerCase();
+    const subRest = rest.slice(sub.length).trim();
+
+    if (["добавить", "добавь", "новая", "новое", "новый", "изменить", "обновить"].includes(sub)) {
+        return unlocksAddCommand(ctx, io, message, subRest, formLines);
+    }
+    if (["удалить", "убрать", "убери", "снести"].includes(sub)) {
+        return unlocksDeleteCommand(ctx, io, message, subRest);
+    }
+    return unlocksShowCommand(ctx, io, message, rest);
+}
+
+/* Элемент "Открывает" одной строкой для списка */
+function unlockLine(u) {
+    const bits = [u.label ? u.label + ": " + u.name : u.name];
+    if (u.cost) {
+        const cost = [];
+        if (u.cost.materials !== undefined) cost.push("материалы " + u.cost.materials);
+        if (u.cost.gold !== undefined) cost.push("золото " + u.cost.gold);
+        if (u.cost.merit !== undefined) cost.push("заслуги " + u.cost.merit);
+        if (cost.length) bits.push("(" + cost.join(", ") + ")");
+    }
+    return bits.join(" ");
+}
+
+async function unlocksShowCommand(ctx, io, message, rest) {
+    if (!rest) {
+        return commandError(io, message, "укажи постройку — пример: !открывает Госпиталь");
+    }
+    const found = matchTarget(ctx, rest);
+    if (!found || found.ambiguous) return targetNotFound(io, message, ctx, rest, found);
+    const t = found.target;
+    if (t.kind === "upgrade") {
+        return commandError(io, message,
+            "«Открывает» живёт у самой постройки, не у улучшения (постройка «" + t.building.name + "»)");
+    }
+    const b = t.building;
+    const unlocks = Array.isArray(b.unlocks) ? b.unlocks : [];
+    const lines = ["«Открывает» у «" + b.name + "» — " +
+        (unlocks.length ? unlocks.length : "пусто") + (unlocks.length ? ":" : ".")];
+    unlocks.forEach((u, i) => {
+        lines.push((i + 1) + ". " + unlockLine(u));
+        for (const note of u.notes || []) {
+            lines.push("    • " + note);
+        }
+    });
+    if (unlocks.length > 0) {
+        lines.push("");
+        lines.push("Удалить: !открывает удалить " + b.name + " <название>");
+    } else {
+        lines.push("Добавить: !открывает добавить " + b.name + " и поля — пример в !помощь");
+    }
+    await safeReact(io, message.id, "✅");
+    await safeReplyChunked(io, lines.join("\n"));
+}
+
+async function unlocksAddCommand(ctx, io, message, rest, formLines) {
+    if (!rest) {
+        return commandError(io, message, [
+            "укажи постройку в строке команды, поля элемента — с новых строк:",
+            "!открывает добавить Госпиталь",
+            "тип: Вариант обучения",
+            "название: Тренировка Первой Помощи",
+            "заслуги: 5000",
+            "заметки: Медицина +2; проверка с Преимуществом",
+        ].join("\n"));
+    }
+    const found = matchTarget(ctx, rest);
+    if (!found || found.ambiguous) return targetNotFound(io, message, ctx, rest, found);
+    const t = found.target;
+    if (t.kind === "upgrade") {
+        return commandError(io, message,
+            "«Открывает» живёт у самой постройки, не у улучшения (постройка «" + t.building.name + "»)");
+    }
+    const b = t.building;
+
+    const form = parseFormLines(formLines, UNLOCK_FIELD_BY_ALIAS);
+    if (form.error) return commandError(io, message, form.error);
+    if (form.unknown.length) return unknownFieldsError(io, message, form.unknown);
+    const fields = form.fields;
+    for (const key of Object.keys(fields)) {
+        if (!UNLOCK_ALLOWED_KEYS.includes(key)) {
+            return commandError(io, message,
+                "поле «" + key + "» для «Открывает» не имеет смысла — бывают: тип, название, материалы, золото, заслуги, заметки");
+        }
+    }
+
+    const label = (fields["тип"] || "").trim();
+    if (!label) {
+        return commandError(io, message,
+            "укажи тип строкой «тип: ...» — например: Вариант обучения, Зачарование, Решение, Снаряжение");
+    }
+    const name = (fields["название"] || "").trim();
+    if (!name) {
+        return commandError(io, message, "укажи название строкой «название: ...»");
+    }
+
+    const unlocks = Array.isArray(b.unlocks) ? b.unlocks : [];
+    if (unlocks.some((u) => normRu(u.name) === normRu(name))) {
+        return commandError(io, message,
+            "«" + name + "» уже есть в «Открывает» у «" + b.name + "». Поменять нельзя — удали (!открывает удалить " +
+            b.name + " " + name + ") и добавь заново");
+    }
+
+    const entry = { label, name };
+    const cost = {};
+    let hasCost = false;
+    for (const pair of [["материалы", "materials"], ["золото", "gold"], ["заслуги", "merit"]]) {
+        if (fields[pair[0]] === undefined) continue;
+        const n = parseFormNumber(fields[pair[0]]);
+        if (n === null) return commandError(io, message, numberErrorText(pair[0], fields[pair[0]]));
+        if (n < 0) return commandError(io, message, pair[0] + ": отрицательное число нельзя");
+        cost[pair[1]] = n;
+        hasCost = true;
+    }
+    if (hasCost) entry.cost = cost;
+    if (fields["заметки"] !== undefined && fields["заметки"] !== "") {
+        entry.notes = fields["заметки"].split(";").map((s) => s.trim()).filter(Boolean);
+    }
+
+    unlocks.push(entry);
+    b.unlocks = unlocks;
+
+    saveBuildings(ctx);
+    ctx.counts.buildings++;
+    ctx.changes.push("«Открывает» у «" + b.name + "»: " + label + " — " + name);
+
+    await safeReact(io, message.id, "✅");
+    await safeReply(io, "Добавил в «Открывает» у «" + b.name + "»: " + unlockLine(entry) +
+        ". Посмотреть всё: !открывает " + b.name);
+}
+
+async function unlocksDeleteCommand(ctx, io, message, rest) {
+    const split = splitTargetTail(ctx, rest);
+    if (!split.target) {
+        return splitTargetError(io, message, ctx, rest, split,
+            "дальше укажи название элемента, который убрать");
+    }
+    const t = split.target;
+    if (t.kind === "upgrade") {
+        return commandError(io, message,
+            "«Открывает» живёт у самой постройки, не у улучшения (постройка «" + t.building.name + "»)");
+    }
+    const b = t.building;
+    const unlocks = Array.isArray(b.unlocks) ? b.unlocks : [];
+    const name = split.tail.trim();
+    if (!name) {
+        return commandError(io, message, "укажи название элемента — пример: !открывает удалить " + b.name + " Название");
+    }
+    const existing = unlocks.findIndex((u) => normRu(u.name) === normRu(name));
+    if (existing < 0) {
+        return commandError(io, message,
+            "в «Открывает» у «" + b.name + "» нет «" + name + "»" +
+            (unlocks.length ? ". Есть: " + unlocks.map((u) => u.name).join(", ") : "") +
+            ". Список: !открывает " + b.name);
+    }
+    const removed = unlocks.splice(existing, 1)[0];
+    if (unlocks.length === 0) {
+        delete b.unlocks;
+    } else {
+        b.unlocks = unlocks;
+    }
+
+    saveBuildings(ctx);
+    ctx.counts.buildings++;
+    ctx.changes.push("удалено из «Открывает» (у " + b.name + "): " + removed.name);
+
+    await safeReact(io, message.id, "✅");
+    await safeReply(io, "Удалил из «Открывает» у «" + b.name + "»: " + removed.name + ". Вернуть можно: !отмена");
+}
+
 /* ---------------- команды: постройки и улучшения ------------------- */
 
 async function buildingsListCommand(ctx, io, message) {
@@ -1541,6 +2512,10 @@ async function buildingNewCommand(ctx, io, message, rest, formLines) {
     const warnings = [];
     const extras = buildFormExtras(form.fields, list, warnings);
     if (extras.error) return commandError(io, message, extras.error);
+    if (form.fields["замещает"] !== undefined) {
+        return commandError(io, message,
+            "поле «замещает» — только для улучшений (уровень пишет новый итог параметров вместо прироста)");
+    }
 
     const b = { name, status };
     if (form.fields["картинка"] !== undefined) b.image = form.fields["картинка"];
@@ -1620,6 +2595,14 @@ async function upgradeNewCommand(ctx, io, message, rest, formLines) {
     if (extras.error) return commandError(io, message, extras.error);
 
     const up = { name, status };
+    if (form.fields["замещает"] !== undefined) {
+        const yes = parseYesNo(form.fields["замещает"]);
+        if (yes === null) {
+            return commandError(io, message,
+                "не понял «" + form.fields["замещает"] + "» — напиши «замещает: да» или «замещает: нет»");
+        }
+        if (yes) up.paramsReplace = true;
+    }
     Object.assign(up, extras.patch);
     ups.push(up);
     saveBuildings(ctx);
@@ -1753,6 +2736,71 @@ async function targetEditCommand(ctx, io, message, rest, formLines) {
         diffs.push("заметки обновлены");
     }
 
+    if (fields["требует параметры"] !== undefined) {
+        if (isNoWord(fields["требует параметры"])) {
+            if (obj.requirements && obj.requirements.params) {
+                delete obj.requirements.params;
+                if (Object.keys(obj.requirements).length === 0) delete obj.requirements;
+                diffs.push("требования-параметры: убраны");
+            }
+        } else {
+            const parsed = parseReqParamsValue(fields["требует параметры"]);
+            if (parsed.error) return commandError(io, message, parsed.error);
+            for (const p of parsed.params) paramWarning(p.name, warnings);
+            if (!obj.requirements) obj.requirements = {};
+            obj.requirements.params = parsed.params;
+            diffs.push("требования-параметры: " + parsed.params.map((p) => p.name + " " + p.min).join(", "));
+        }
+    }
+
+    if (fields["договор"] !== undefined) {
+        if (isNoWord(fields["договор"])) {
+            if (obj.requirements && obj.requirements.contracts) {
+                delete obj.requirements.contracts;
+                if (Object.keys(obj.requirements).length === 0) delete obj.requirements;
+                diffs.push("договоры: убраны");
+            }
+        } else {
+            const contracts = fields["договор"].split(",").map((s) => s.trim()).filter(Boolean);
+            if (!obj.requirements) obj.requirements = {};
+            obj.requirements.contracts = contracts;
+            diffs.push("договоры: " + contracts.join(", "));
+        }
+    }
+
+    if (fields["доп-условия"] !== undefined) {
+        if (isNoWord(fields["доп-условия"])) {
+            if (obj.requirements && obj.requirements.other) {
+                delete obj.requirements.other;
+                if (Object.keys(obj.requirements).length === 0) delete obj.requirements;
+                diffs.push("доп-условия: убраны");
+            }
+        } else {
+            const other = fields["доп-условия"].split(";").map((s) => s.trim()).filter(Boolean);
+            if (!obj.requirements) obj.requirements = {};
+            obj.requirements.other = other;
+            diffs.push("доп-условия обновлены");
+        }
+    }
+
+    if (fields["замещает"] !== undefined) {
+        if (t.kind !== "upgrade") {
+            return commandError(io, message,
+                "поле «замещает» — только для улучшений: уровень пишет новый итог параметров вместо прироста (пример: Второй уровень госпиталя — Здоровье +4 целиком)");
+        }
+        const yes = parseYesNo(fields["замещает"]);
+        if (yes === null) {
+            return commandError(io, message, "не понял «" + fields["замещает"] + "» — напиши «замещает: да» или «замещает: нет»");
+        }
+        if (yes) {
+            if (!obj.paramsReplace) diffs.push("замещает базу: да");
+            obj.paramsReplace = true;
+        } else if (obj.paramsReplace) {
+            delete obj.paramsReplace;
+            diffs.push("замещает базу: нет (складывается с базой)");
+        }
+    }
+
     if (diffs.length === 0) {
         await safeReact(io, message.id, "✅");
         await safeReply(io, "У " + what + " и так всё именно так — ничего не поменял.");
@@ -1840,7 +2888,7 @@ async function statusCommand(ctx, io, message, rest) {
 async function undoCommand(ctx, io, message) {
     /* Сначала откатываем то, что сделано в ЭТОМ же запуске: файлы
      * просто возвращаются к исходному виду, коммитить нечего. */
-    if (ctx.logsDirty || ctx.resDirty || ctx.buildingsDirty) {
+    if (ctx.logsDirty || ctx.resDirty || ctx.buildingsDirty || ctx.imageFiles.length > 0) {
         const rolled = ctx.changes.length;
         ctx.logs = structuredClone(ctx.pristine.logs);
         ctx.resources = structuredClone(ctx.pristine.resources);
@@ -1850,11 +2898,12 @@ async function undoCommand(ctx, io, message) {
             ctx.buildings = structuredClone(ctx.pristine.buildings);
             writeJson(ctx.bPath, ctx.buildings, ctx.tails[ctx.bPath]);
         }
+        discardImageFiles(ctx);
         ctx.logsDirty = false;
         ctx.resDirty = false;
         ctx.buildingsDirty = false;
         ctx.changes = [];
-        ctx.counts = { added: 0, edited: 0, deleted: 0, resources: 0, buildings: 0 };
+        ctx.counts = { added: 0, edited: 0, deleted: 0, resources: 0, buildings: 0, images: 0 };
         ctx.undoInShift++;
 
         await safeReact(io, message.id, "✅");
@@ -1894,6 +2943,9 @@ function shiftSubject(ctx) {
     if (c.buildings) {
         bits.push("постройки (" + c.buildings + ")");
     }
+    if (c.images) {
+        bits.push("картинки (" + c.images + ")");
+    }
     if (!bits.length) bits.push("обновление данных");
     return bits.join(", ");
 }
@@ -1905,10 +2957,24 @@ function finishShift(ctx, io) {
     const lines = [];
     let ok = true;
 
-    if (ctx.logsDirty || ctx.resDirty || ctx.buildingsDirty) {
+    /* Картинки едут в одном коммите с данными: отмена (!отмена через
+     * git revert) тогда уберёт и файлы, и ссылки на них вместе.
+     * Бывает, что изменения смены сошлись в ноль (добавили запись -
+     * тут же удалили): тогда коммитить нечего, и это не ошибка. */
+    let committed = false;
+    const anyWork = ctx.logsDirty || ctx.resDirty || ctx.buildingsDirty || ctx.imageFiles.length > 0;
+    if (anyWork) {
         git(["add", LOGS_PATH, RESOURCES_PATH, ctx.bPath]);
-        git(["commit", "-m", BOT_COMMIT_TAG + shiftSubject(ctx)]);
-        console.log("Коммит с данными: " + shiftSubject(ctx));
+        for (const p of ctx.imageFiles) {
+            git(["add", p]);
+        }
+        if (!gitOk(["diff", "--cached", "--quiet"])) {
+            git(["commit", "-m", BOT_COMMIT_TAG + shiftSubject(ctx)]);
+            console.log("Коммит с данными: " + shiftSubject(ctx));
+            committed = true;
+        } else {
+            console.log("Изменения сошлись в ноль - коммитить нечего");
+        }
     }
 
     const failedReverts = [];
@@ -1934,12 +3000,13 @@ function finishShift(ctx, io) {
         git(["commit", "-m", STATE_COMMIT_TAG]);
     }
 
-    const somethingNew = ctx.logsDirty || ctx.resDirty || ctx.buildingsDirty || ctx.pendingReverts.length > 0 || ctx.lastId;
+    const somethingNew = ctx.logsDirty || ctx.resDirty || ctx.buildingsDirty ||
+        ctx.imageFiles.length > 0 || ctx.pendingReverts.length > 0 || ctx.lastId;
     if (somethingNew) {
         if (!io.gitPush()) {
             ok = false;
             lines.push("⚠️ Не смог отправить изменения в репозиторий — посмотри вкладку Actions и позови владельца.");
-        } else if (ctx.logsDirty || ctx.resDirty || ctx.buildingsDirty) {
+        } else if (committed) {
             lines.push("Изменения внесены и отправлены — сайт обновится через 1–3 минуты.");
         }
     }
@@ -2003,7 +3070,7 @@ async function main() {
         process.exit(1);
     }
 
-    /* На время смены бот показывается «В сети» — косметика, см.
+    /* На время смены бот показывается "В сети" - косметика, см.
      * комментарий у openPresence. */
     const presence = await openPresence();
 
@@ -2180,6 +3247,36 @@ async function selfTest() {
     check("статус-команда: разделитель :", s.name === "Госпиталь" && s.word === "проект");
     check("статус-команда: без разделителя — ошибка", splitStatusArg("Конюшни построено").error !== undefined);
 
+    /* --- разбор эффектов и новых полей --- */
+    check("заголовок эффектов: активные", parseEffectsCaption("активные") === "Активные эффекты");
+    check("заголовок эффектов: Пассивные", parseEffectsCaption("Пассивные") === "Пассивные эффекты");
+    check("заголовок эффектов: свой", parseEffectsCaption("Добыча") === "Добыча");
+    check("заголовок эффектов: свой в кавычках", parseEffectsCaption("«Особые услуги»") === "Особые услуги");
+    check("заголовок эффектов: обратно в слово", captionShort("Активные эффекты") === "активные" &&
+        captionShort("Добыча") === "Добыча");
+
+    let et = parseEffectsTableLines(["Эффект | Базовый", "Отдых | 5", "", "Сон | 7"]);
+    check("таблица эффектов: разбор",
+        et.columns && et.columns.length === 2 && et.rows.length === 2 && et.rows[1][0] === "Сон");
+    et = parseEffectsTableLines(["Эффект", "Тихие ночи"]);
+    check("таблица эффектов: одна колонка без |", et.columns.length === 1 && et.rows[0][0] === "Тихие ночи");
+    check("таблица эффектов: строка не той длины — ошибка",
+        parseEffectsTableLines(["Эффект | Базовый", "Отдых"]).error !== undefined);
+    check("таблица эффектов: пусто — ошибка", parseEffectsTableLines([]).error !== undefined);
+    check("таблица эффектов: только шапка — ошибка", parseEffectsTableLines(["Эффект | База"]).error !== undefined);
+
+    let rp = parseReqParamsValue("Достаток 3, Военное дело 2");
+    check("требования-параметры: разбор",
+        rp.params.length === 2 && rp.params[0].name === "Достаток" && rp.params[0].min === 3 &&
+        rp.params[1].name === "Военное дело" && rp.params[1].min === 2);
+    check("требования-параметры: без числа — ошибка", parseReqParamsValue("Достаток").error !== undefined);
+    check("да/нет: да", parseYesNo("да") === true && parseYesNo("Нет") === false && parseYesNo("наверное") === null);
+
+    check("картинки: тип png", imageExt({ filename: "shot.png", content_type: "image/png" }) === ".png");
+    check("картинки: тип jpeg", imageExt({ filename: "shot.jpg", content_type: "image/jpeg" }) === ".jpg");
+    check("картинки: по имени файла", imageExt({ filename: "shot.webp" }) === ".webp");
+    check("картинки: не картинка", imageExt({ filename: "doc.pdf", content_type: "application/pdf" }) === null);
+
     /* --- сценарий на настоящем git-репозитории --- */
     console.log("  сценарий на git-репозитории:");
     const FIXTURE_LOGS = {
@@ -2210,6 +3307,11 @@ async function selfTest() {
                 name: "Бар Тёплого ветра",
                 status: "built",
                 params: [{ name: "Отдых", bonus: 2 }],
+                effects: {
+                    caption: "Активные эффекты",
+                    columns: ["Эффект", "Базовый"],
+                    rows: [["Временные ПЗ после отдыха", "5"]],
+                },
                 upgrades: [{ name: "Элитный алкоголь", status: "built" }],
             },
             {
@@ -2247,10 +3349,22 @@ async function selfTest() {
     git(["commit", "-q", "-m", "начальное состояние (не бот)"]);
 
     let idSeq = 1000;
-    const fake = (content, who) => ({
+    const fake = (content, who, attachments) => ({
         id: String(idSeq++),
         content,
+        attachments: attachments || [],
         author: { id: "u" + idSeq, username: who || "Тестер", global_name: who || "Тестер" },
+    });
+
+    /* Тестовая "картинка" как вложение: data:-адрес работает и в
+     * Node, и скачивается тем же fetch, что и настоящие вложения */
+    const PNG_1PX = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const att = (name, type, url, size) => ({
+        id: String(idSeq++),
+        filename: name,
+        content_type: type,
+        size: size || 90,
+        url: url || PNG_1PX,
     });
 
     const makeIo = () => {
@@ -2363,7 +3477,7 @@ async function selfTest() {
     check("заход 5: свежая запись удалена",
         !entries.some((e) => e.text === "Нашли заброшенную дорогу"));
 
-    /* Заход 6: постройки — список, создание, статусы, улучшения */
+    /* Заход 6: постройки - список, создание, статусы, улучшения */
     const io6 = makeIo();
     const ctx6 = createCtx();
     const batch6 = [
@@ -2473,7 +3587,7 @@ async function selfTest() {
     check("заход 8: временная постройка не сохранилась",
         !bld.buildings.some((b) => b.name === "Временная"));
 
-    /* Заход 9: отмена коммита захода 7 — всё вернётся */
+    /* Заход 9: отмена коммита захода 7 - всё вернётся */
     const io9 = makeIo();
     const ctx9 = createCtx();
     await handleMessages(ctx9, io9, [fake("!отмена", "Мастер")]);
@@ -2486,6 +3600,201 @@ async function selfTest() {
     check("заход 9: башня вернулась", bld.buildings.some((b) => b.name === "Проектная башня"));
     check("заход 9: правки кузницы откатились",
         !bld.buildings.find((b) => b.name === "Кузница гномов").cost);
+
+    /* Заход 10: эффекты - показать, добавить, заменить, удалить */
+    const io10 = makeIo();
+    const ctx10 = createCtx();
+    await handleMessages(ctx10, io10, [
+        fake("!эффекты Бар Тёплого ветра"),
+        fake("!эффекты добавить Конюшни активные\nЭффект | Базовый | Улучшенный\nОтдых конюхов | 5 | 7"),
+        fake("!эффекты добавить Конюшни активные\nЭффект | Базовый | Улучшенный\nОтдых конюхов | 6 | 8"),
+        fake("!эффекты добавить Конюшни пассивные\nЭффект\nТихие ночи в стойлах"),
+        fake("!эффекты добавить Конюшни активные\nЭффект | Базовый\nОтдых конюхов"),
+        fake("!эффекты добавить Крыша активные\nЭффект\nДержит дождь"),
+        fake("!эффекты добавить Призрачная активные\nЭффект\nБукашки"),
+        fake("!эффекты удалить Конюшни пассивные"),
+        fake("!эффекты удалить Конюшни добыча"),
+    ]);
+    finishShift(ctx10, io10);
+
+    bld = loadJson("data/buildings.json");
+    const kon10 = bld.buildings.find((b) => b.name === "Конюшни");
+    check("заход 10: таблица добавлена и заменена",
+        Array.isArray(kon10.effects) && kon10.effects.length === 1 &&
+        kon10.effects[0].caption === "Активные эффекты" &&
+        kon10.effects[0].rows[0][1] === "6" && kon10.effects[0].columns.length === 3);
+    check("заход 10: однострочная таблица добавлена и удалена",
+        !kon10.effects.some((t) => (t.caption || "").includes("Пассивные")));
+    check("заход 10: показ возвращает копируемый вид",
+        io10.replies.some((t) => t.includes("!эффекты добавить") && t.includes("Эффект |")));
+    check("заход 10: кривая строка поймана",
+        io10.replies.some((t) => t.includes("ячейк") && t.includes("вместо")));
+    check("заход 10: эффекты улучшению не дали",
+        io10.replies.some((t) => t.includes("у улучшений таблиц эффектов не бывает")));
+    check("заход 10: несуществующая постройка",
+        io10.replies.some((t) => t.includes("не нашёл")));
+    check("заход 10: удаление несуществующей таблицы",
+        io10.replies.some((t) => t.includes("нет таблицы")));
+
+    /* Заход 11: картинки - баннер, справка, галерея, показать, убрать */
+    const io11 = makeIo();
+    const ctx11 = createCtx();
+    await handleMessages(ctx11, io11, [
+        fake("!картинка Конюшни", "Мастер", [att("stables.png", "image/png")]),
+        fake("!картинка Баня у реки справка Листовка с услугами", "Мастер", [att("listovka.jpg", "image/jpeg")]),
+        fake("!картинка Баня у реки галерея Инфузии", "Мастер", [
+            att("shot1.png", "image/png"), att("shot2.png", "image/png"),
+        ]),
+        fake("!картинка Баня у реки галерея Инфузии", "Мастер", [att("shot3.png", "image/png")]),
+        fake("!картинка Конюшни", "Мастер"),
+        fake("!картинка Конюшни", "Мастер", [att("archive.zip", "application/zip")]),
+        fake("!картинка Конюшни", "Мастер", [att("huge.png", "image/png", PNG_1PX, 9 * 1024 * 1024)]),
+        fake("!картинка Баня у реки убрать галерея Инфузии 2", "Мастер"),
+        fake("!картинка Конюшни убрать баннер", "Мастер"),
+    ]);
+    const res11 = finishShift(ctx11, io11);
+
+    bld = loadJson("data/buildings.json");
+    const kon11 = bld.buildings.find((b) => b.name === "Конюшни");
+    const banya11 = bld.buildings.find((b) => b.name === "Баня у реки");
+    check("заход 11: баннер поставлен (файл на диске) и убран из JSON",
+        fs.existsSync("img/settlement/конюшни.png") && kon11.image === undefined && kon11.imageAlt === undefined &&
+        io11.replies.some((t) => t.includes("Поставил баннер")) &&
+        io11.replies.some((t) => t.includes("Убрал баннер")));
+    check("заход 11: справка с подписью",
+        banya11.referenceImage.src === "img/settlement/баня-у-реки-справка.jpg" &&
+        banya11.referenceImage.caption === "Листовка с услугами" &&
+        fs.existsSync(banya11.referenceImage.src));
+    check("заход 11: галерея создана и дополнена",
+        banya11.galleries[0].title === "Инфузии" && banya11.galleries[0].images.length === 2 &&
+        banya11.galleries[0].images[1].src === "img/settlement/баня-у-реки/03.png");
+    check("заход 11: файлы галереи на диске",
+        fs.existsSync("img/settlement/баня-у-реки/01.png") &&
+        fs.existsSync("img/settlement/баня-у-реки/02.png") &&
+        fs.existsSync("img/settlement/баня-у-реки/03.png"));
+    check("заход 11: показать без вложения",
+        io11.replies.some((t) => t.includes("Картинки «Конюшни»") && t.includes("баннер")));
+    check("заход 11: не-картинка отвергнута",
+        io11.replies.some((t) => t.includes("не картинка")));
+    check("заход 11: большой размер отвергнут",
+        io11.replies.some((t) => t.includes("много для репозитория")));
+    check("заход 11: коммит с картинками в заголовке",
+        git(["log", "--format=%s"]).split("\n").some((t) => t.startsWith("🤖 Бот: ") && t.includes("картинки")));
+    check("заход 11: файл картинки в коммите",
+        git(["show", "--name-only", "--format=", lastBotDataCommit()])
+            .split("\n").some((p) => p.replace(/^"|"$/g, "").startsWith("img/settlement/")));
+    check("заход 11: итоговое сообщение есть", res11.text.includes("сайт обновится"));
+
+    /* Заход 12: отмена коммита с картинками - git revert убирает и файлы */
+    const io12 = makeIo();
+    const ctx12 = createCtx();
+    await handleMessages(ctx12, io12, [fake("!отмена", "Мастер")]);
+    finishShift(ctx12, io12);
+    bld = loadJson("data/buildings.json");
+    const banya12 = bld.buildings.find((b) => b.name === "Баня у реки");
+    check("заход 12: файлы картинок убраны вместе с коммитом",
+        !fs.existsSync("img/settlement/баня-у-реки/01.png") &&
+        !fs.existsSync("img/settlement/баня-у-реки/03.png") &&
+        !fs.existsSync("img/settlement/конюшни.png"));
+    check("заход 12: ссылки из JSON убраны",
+        banya12.referenceImage === undefined && banya12.galleries === undefined);
+
+    /* Заход 13: отмена внутри захода убирает и файл тоже */
+    const io13 = makeIo();
+    const ctx13 = createCtx();
+    await handleMessages(ctx13, io13, [
+        fake("!картинка Кузница гномов", "Мастер", [att("forge-new.png", "image/png")]),
+        fake("!отмена", "Мастер"),
+    ]);
+    finishShift(ctx13, io13);
+    bld = loadJson("data/buildings.json");
+    check("заход 13: картинка-файл убрана с диска",
+        !fs.existsSync("img/settlement/кузница-гномов.png"));
+    check("заход 13: баннер не прописан",
+        bld.buildings.find((b) => b.name === "Кузница гномов").image === undefined);
+
+    /* Заход 14: "Открывает" - добавить, показать, дубль, лишнее поле, удалить.
+     * Добавили и удалили одно и то же - изменения сойдутся в ноль,
+     * коммита не будет (и это не ошибка) */
+    const io14 = makeIo();
+    const ctx14 = createCtx();
+    await handleMessages(ctx14, io14, [
+        fake("!открывает добавить Бар Тёплого ветра\nтип: Вариант обучения\nназвание: Тренировка Первой Помощи\nзаслуги: 5000\nзаметки: Медицина +2; проверка с Преимуществом"),
+        fake("!открывает Бар"),
+        fake("!открывает добавить Бар Тёплого ветра\nтип: Снаряжение\nназвание: Тренировка Первой Помощи"),
+        fake("!открывает добавить Бар Тёплого ветра\nтип: Снаряжение\nназвание: Набор путника\nстатус: построено"),
+        fake("!открывает удалить Бар Тёплого ветра Тренировка Первой Помощи"),
+        fake("!открывает удалить Бар Тёплого ветра Призрачный элемент"),
+    ]);
+    const res14 = finishShift(ctx14, io14);
+
+    bld = loadJson("data/buildings.json");
+    const bar14 = bld.buildings.find((b) => b.name === "Бар Тёплого ветра");
+    check("заход 14: элемент добавлен и удалён",
+        (bar14.unlocks === undefined || bar14.unlocks.length === 0));
+    check("заход 14: дубль не прошёл",
+        io14.replies.some((t) => t.includes("уже есть")));
+    check("заход 14: лишнее поле поймано",
+        io14.replies.some((t) => t.includes("не имеет смысла")));
+    check("заход 14: показ со стоимостью",
+        io14.replies.some((t) => t.includes("Вариант обучения") && t.includes("заслуги 5000")));
+    check("заход 14: удаление несуществующего",
+        io14.replies.some((t) => t.includes("нет «Призрачный элемент»")));
+    check("заход 14: нулевые изменения - без коммита, без крика",
+        !res14.text.includes("сайт обновится") && res14.ok);
+
+    /* Заход 15: новые поля форм - требования, договоры, замещает */
+    const io15 = makeIo();
+    const ctx15 = createCtx();
+    await handleMessages(ctx15, io15, [
+        fake("!постройка новая ЦПНПК\nперсонал: 100\nдоговор: Договор о сотрудничестве с «Аванпост Север»\nдоп-условия: нет дефицита; минимум 1000 персонала\nтребует: Гильдия Магов\nтребует параметры: Достаток 3, Военное дело 2"),
+        fake("!улучшение новая Бар Тёплого ветра\nназвание: Второй уровень\nпараметры: Отдых +4\nзамещает: да"),
+        fake("!постройка новая Плохая\nзамещает: да"),
+        fake("!улучшение изменить Второй уровень\nзамещает: наверное"),
+    ]);
+    finishShift(ctx15, io15);
+
+    bld = loadJson("data/buildings.json");
+    const cpnpk15 = bld.buildings.find((b) => b.name === "ЦПНПК");
+    check("заход 15: договор и доп-условия записаны",
+        cpnpk15.requirements.contracts.length === 1 &&
+        cpnpk15.requirements.other.length === 2 &&
+        cpnpk15.requirements.staff === 100);
+    check("заход 15: требования-параметры записаны",
+        cpnpk15.requirements.params.length === 2 && cpnpk15.requirements.params[0].min === 3);
+    check("заход 15: требует постройки записано",
+        cpnpk15.requirements.buildings.length === 1 && cpnpk15.requirements.buildings[0] === "Гильдия Магов");
+    const bar15 = bld.buildings.find((b) => b.name === "Бар Тёплого ветра");
+    check("заход 15: замещает записано у уровня",
+        bar15.upgrades.some((u) => u.name === "Второй уровень" && u.paramsReplace === true));
+    check("заход 15: замещает запрещено у постройки",
+        io15.replies.some((t) => t.includes("только для улучшений")));
+    check("заход 15: замещает не понял - подсказка",
+        io15.replies.some((t) => t.includes("замещает: да") || t.includes("«замещает»")));
+
+    /* Заход 16: убрать договор словом "нет" */
+    const io16 = makeIo();
+    const ctx16 = createCtx();
+    await handleMessages(ctx16, io16, [
+        fake("!постройка изменить ЦПНПК\nдоговор: нет"),
+    ]);
+    finishShift(ctx16, io16);
+    bld = loadJson("data/buildings.json");
+    check("заход 16: договор убран словом «нет»",
+        bld.buildings.find((b) => b.name === "ЦПНПК").requirements.contracts === undefined);
+
+    /* Заход 17: отмена возвращает договор */
+    const io17 = makeIo();
+    const ctx17 = createCtx();
+    await handleMessages(ctx17, io17, [fake("!отмена", "Мастер")]);
+    finishShift(ctx17, io17);
+    bld = loadJson("data/buildings.json");
+    const cpnpk17 = bld.buildings.find((b) => b.name === "ЦПНПК");
+    check("заход 17: договор вернулся после отмены",
+        cpnpk17.requirements.contracts.length === 1 &&
+        cpnpk17.requirements.other.length === 2 &&
+        bld.buildings.find((b) => b.name === "Бар Тёплого ветра").upgrades.some((u) => u.name === "Второй уровень"));
+
 
     /* Формат файла: 4 пробела, JSON живой */
     const raw = fs.readFileSync(LOGS_PATH, "utf8");
@@ -2506,8 +3815,8 @@ async function selfTest() {
 
 /* ----------------------------- запуск ----------------------------- */
 
-/* При обычном запуске (node bot/update.js [--test]) — работаем как
- * программа. При подключении через require — только отдаём функции
+/* При обычном запуске (node bot/update.js [--test]) - работаем как
+ * программа. При подключении через require - только отдаём функции
  * (так устроена самопроверка на настоящих данных). */
 if (require.main === module) {
     if (process.argv.includes("--test")) {
@@ -2533,6 +3842,13 @@ module.exports = {
     parseFormLines,
     parseFormNumber,
     parseParamsValue,
+    parseReqParamsValue,
+    parseYesNo,
+    parseEffectsCaption,
+    captionShort,
+    parseEffectsTableLines,
+    splitTargetTail,
+    imageExt,
     splitStatusArg,
     matchTarget,
     normRu,
