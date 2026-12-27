@@ -771,6 +771,7 @@
         {
             "name": "Кузница",
             "status": "project",
+            "image": "img/settlement/forge.jpg",
             "cost": {
                 "materials": 2000,
                 "gold": 1000
