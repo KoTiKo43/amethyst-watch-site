@@ -46,3 +46,11 @@
         justify-content: center;
     }
 }
+
+/* Телефон: четыре цифры в ряд тесны (особенно при крупном тексте) -
+   ложатся в два ряда */
+@media (max-width: 560px) {
+    .statistics__grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}

@@ -106,9 +106,12 @@
    СЕТКА ПОСТРОЕК
    ================================================================ */
 
+/* Колонка не уже 300px, но не шире самой сетки: на очень узком
+   экране (около 320px) карточка занимает всю ширину, а не вылезает
+   за край */
 .buildings-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
     gap: 12px;
 }
 

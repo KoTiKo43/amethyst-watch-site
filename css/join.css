@@ -113,9 +113,13 @@
     font-size: 0.95em;
 }
 
+/* Поля не шире своей колонки (как в Мастерской): длинный вариант
+   списка не распирает форму на узком экране */
 .application-form__input,
 .application-form__select,
 .application-form__textarea {
+    width: 100%;
+    min-width: 0;
     padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: 8px;
