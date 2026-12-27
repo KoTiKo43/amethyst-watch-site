@@ -237,7 +237,10 @@
     gap: 12px;
 }
 
-.workshop-row__drop {
+/* Тихая кнопка "убрать": в строке параметров и как "Очистить форму"
+   рядом с полем "Начать с" */
+.workshop-row__drop,
+.workshop-form__reset {
     padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -249,12 +252,20 @@
     transition: color 0.2s ease-out, border-color 0.2s ease-out;
 }
 
-.workshop-row__drop:hover {
+.workshop-row__drop:hover,
+.workshop-form__reset:hover {
     border-color: var(--danger);
     color: var(--danger);
 }
 
+/* "Очистить форму" прижата к низу строки - по линии списка, под
+   подписью которого стоит */
+.workshop-form__reset {
+    align-self: flex-end;
+}
+
 .workshop-row__drop:focus-visible,
+.workshop-form__reset:focus-visible,
 .workshop-block__drop:focus-visible,
 .workshop-bar__copy:focus-visible {
     outline: 2px solid var(--gold);
