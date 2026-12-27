@@ -58,6 +58,65 @@ img {
 }
 
 
+/* ---------- Фон сайта: рисунок и покраска ---------- */
+/* Рисунок - однотонная картинка "светлым по тёмному": что светлее,
+   тем ярче краска. Краска - палитра сайта, слой очень медленно
+   плывёт. Лежит за текстом (z-index: -1) и на клики не реагирует.
+
+   Настройки (здесь же, переменными):
+     --bg-art          - файл рисунка;
+     --bg-art-mode     - alpha: видна непрозрачность (рисунок лежит
+                         в прозрачности); luminance: видна яркость
+                         (рисунок оттенками серого по чёрному);
+     --bg-art-size     - размер плитки (рисунок бесшовный);
+     --bg-art-opacity  - сила фона, 0 - выключен;
+     --bg-art-paint    - краска. */
+:root {
+    --bg-art: url("../img/fog_background.webp");
+    --bg-art-mode: alpha;
+    --bg-art-size: 1600px;
+    --bg-art-opacity: 1;
+    --bg-art-paint: linear-gradient(160deg,
+        rgb(201, 168, 240),
+        rgb(157, 107, 206) 45%,
+        rgb(120, 80, 190));
+}
+
+/* Слой больше экрана на четверть с каждой стороны: дрейф не
+   оголяет краёв */
+body::before {
+    content: "";
+    position: fixed;
+    top: -12%;
+    right: -12%;
+    bottom: -12%;
+    left: -12%;
+    z-index: -1;
+    background: var(--bg-art-paint);
+    opacity: var(--bg-art-opacity);
+    pointer-events: none;
+    -webkit-mask-image: var(--bg-art);
+    mask-image: var(--bg-art);
+    -webkit-mask-source-type: var(--bg-art-mode);
+    mask-mode: var(--bg-art-mode);
+    -webkit-mask-size: var(--bg-art-size);
+    mask-size: var(--bg-art-size);
+    -webkit-mask-repeat: repeat;
+    mask-repeat: repeat;
+    animation: bg-drift 90s ease-in-out infinite alternate;
+}
+
+@keyframes bg-drift {
+    from {
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    to {
+        transform: translate3d(-6%, -4%, 0) scale(1.08);
+    }
+}
+
+
 /* ---------- Тело страницы и типографика ---------- */
 body {
     font-family: 'Segoe UI', system-ui, Arial, sans-serif;
@@ -233,5 +292,13 @@ img.blurred-border-amethyst {
         width: 100%;
         max-width: 300px;
         margin: 0 auto 16px;
+    }
+}
+
+/* Дрейф фона останавливается, если система просит меньше движения;
+   сам туман остаётся */
+@media (prefers-reduced-motion: reduce) {
+    body::before {
+        animation: none;
     }
 }
