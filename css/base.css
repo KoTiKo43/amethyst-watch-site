@@ -118,9 +118,11 @@ body::before {
 
 
 /* ---------- Тело страницы и типографика ---------- */
+/* Размеры текста - в rem: они меняются вместе с корнем <html>,
+   а корень настраивает переключатель в шапке (js/reader.js) */
 body {
     font-family: 'Segoe UI', system-ui, Arial, sans-serif;
-    font-size: 16px;
+    font-size: 1rem;
     line-height: 1.6;
     color: var(--text);
     background-color: var(--bg-dark);
@@ -136,24 +138,24 @@ h4 {
 }
 
 h1 {
-    font-size: 34px;
+    font-size: 2.125rem;
     margin-bottom: 16px;
     color: var(--amethyst-glow);
 }
 
 h2 {
-    font-size: 26px;
+    font-size: 1.625rem;
     margin-bottom: 16px;
     color: var(--text);
 }
 
 h3 {
-    font-size: 20px;
+    font-size: 1.25rem;
     color: var(--text);
 }
 
 h4 {
-    font-size: 16px;
+    font-size: 1rem;
     color: var(--text);
 }
 
@@ -218,7 +220,7 @@ img.blurred-border-amethyst {
 
 /* ---------- Мелкие подписи и мета-информация ---------- */
 .meta-info {
-    font-size: 13px;
+    font-size: 0.8125rem;
     color: var(--text-muted);
 }
 

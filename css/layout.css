@@ -2,9 +2,10 @@
    layout.css - КАРКАС СТРАНИЦЫ
    Подключается второй на каждой странице.
 
-   Шапка сайта с логотипом, главное меню, колонка основного
-   контента (main), вводный блок и футер. Содержимое страниц
-   сюда не входит - только "рама", одинаковая для всех вкладок.
+   Шапка сайта с логотипом и переключателем размера текста,
+   главное меню, колонка основного контента (main), вводный блок
+   и футер. Содержимое страниц сюда не входит - только "рама",
+   одинаковая для всех вкладок.
    ================================================================ */
 
 /* ---------- Основная колонка контента ---------- */
@@ -16,20 +17,83 @@ main {
 
 
 /* ---------- Шапка ---------- */
+/* Три колонки "1fr auto 1fr": лого ровно по центру, справа -
+   переключатель размера текста, слева такая же пустая колонка:
+   она держит лого на месте */
 .site-header {
-    display: flex;
-    justify-content: center;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    justify-items: center;
     padding: 18px 16px 10px;
 }
 
-/* Лого Аметистовый дозор */
+/* Лого Аметистовый дозор (средняя колонка шапки) */
 .logo {
+    grid-column: 2;
     font-family: Georgia, 'Times New Roman', Times, serif;
-    font-size: 22px;
+    font-size: 1.375rem;
     font-weight: bold;
     letter-spacing: 0.5px;
     color: var(--amethyst-glow);
     text-decoration: none;
+}
+
+/* Переключатель размера текста: четыре кнопки "А", буква растёт
+   от кнопки к кнопке. Класс is-active на выбранной ставит
+   js/reader.js */
+.text-size {
+    display: flex;
+    grid-column: 3;
+    gap: 4px;
+    justify-self: end;
+}
+
+.text-size__btn {
+    width: 2.25rem;
+    height: 2rem;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background-color: var(--bg-card);
+    color: var(--text-muted);
+    font-family: Georgia, 'Times New Roman', Times, serif;
+    line-height: 1;
+    cursor: pointer;
+    transition: border-color 0.2s ease-out, color 0.2s ease-out;
+}
+
+.text-size__btn:hover {
+    border-color: var(--amethyst);
+    color: var(--text);
+}
+
+.text-size__btn:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 1px;
+}
+
+.text-size__btn.is-active {
+    border-color: var(--gold);
+    background-color: var(--bg-elevated);
+    color: var(--gold);
+}
+
+/* Размер буквы на кнопке: своя у каждой ступени */
+.text-size__btn--s {
+    font-size: 0.8rem;
+}
+
+.text-size__btn--m {
+    font-size: 0.95rem;
+}
+
+.text-size__btn--l {
+    font-size: 1.15rem;
+}
+
+.text-size__btn--xl {
+    font-size: 1.4rem;
 }
 
 
@@ -75,9 +139,21 @@ main {
 
 /* ---------- Адаптивность этого файла ---------- */
 @media (max-width: 720px) {
+
+    /* Узкий экран: одна колонка, лого и переключатель друг под
+       другом по центру */
     .site-header {
-        flex-direction: column;
-        gap: 10px;
+        grid-template-columns: 1fr;
+        row-gap: 10px;
+    }
+
+    .logo,
+    .text-size {
+        grid-column: 1;
+    }
+
+    .text-size {
+        justify-self: center;
     }
 
     .main-nav {
