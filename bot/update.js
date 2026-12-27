@@ -617,10 +617,10 @@ const FIELD_ALIASES = {
         "требует-параметры", "требует-параметр", "требуются параметры",
         "требуются параметр"],
     "договор": ["договор", "договоры", "контракт", "контракты", "contracts"],
-    "доп-условия": ["доп-условия", "допусловия", "условия", "прочее", "other"],
+    "доп. условия": ["доп. условия", "доп условия", "доп.условия", "доп-условия", "допусловия", "условия", "прочее", "other"],
     "замещает": ["замещает", "заменяет", "замещение", "уровень", "paramsreplace"],
 };
-const FIELD_KEYS_RU = "название, статус, картинка, описание, материалы, золото, заслуги, персонал, параметры, заметки, требует, требует параметры, договор, доп-условия, замещает";
+const FIELD_KEYS_RU = "название, статус, картинка, описание, материалы, золото, заслуги, персонал, параметры, заметки, требует, требует параметры, договор, доп. условия, замещает";
 const FIELD_BY_ALIAS = {};
 for (const [key, aliases] of Object.entries(FIELD_ALIASES)) {
     FIELD_BY_ALIAS[normRu(key)] = key;
@@ -897,9 +897,9 @@ function buildFormExtras(fields, buildings, warnings) {
         req.contracts = fields["договор"].split(",").map((s) => s.trim()).filter(Boolean);
         hasReq = true;
     }
-    if (fields["доп-условия"] !== undefined && !isNoWord(fields["доп-условия"])) {
+    if (fields["доп. условия"] !== undefined && !isNoWord(fields["доп. условия"])) {
         /* фразы бывают с запятыми - делим точкой с запятой */
-        req.other = splitList(fields["доп-условия"], ";");
+        req.other = splitList(fields["доп. условия"], ";");
         hasReq = true;
     }
     if (hasReq) patch.requirements = req;
@@ -1365,7 +1365,19 @@ function saveResources(ctx) {
     ctx.resDirty = true;
 }
 
+/* Черновики - всегда в конце списка: новая постройка встаёт перед
+ * образцом, а не после него. Порядок остальных не меняется */
+function draftsLast(list) {
+    const drafts = [];
+    const rest = [];
+    for (const b of Array.isArray(list) ? list : []) {
+        (b && b.status === "draft" ? drafts : rest).push(b);
+    }
+    return rest.concat(drafts);
+}
+
 function saveBuildings(ctx) {
+    ctx.buildings.buildings = draftsLast(ctx.buildings.buildings);
     writeJson(ctx.bPath, ctx.buildings, ctx.tails[ctx.bPath]);
     ctx.buildingsDirty = true;
 }
@@ -1439,7 +1451,7 @@ const HELP_TEXT = [
     "!шаблон — пустой образец карточки",
     "!карточка Конюшни — карточка постройки: скопируй, поправь и отправь обратно",
     "!постройка Название + строки — создать постройку (такой нет) или поменять (есть): изменится только написанное",
-    "в карточке: общие строки (статус, описание, материалы, золото, заслуги, персонал, параметры, требует, требует параметры, договор, доп-условия, заметки),",
+    "в карточке: общие строки (статус, описание, материалы, золото, заслуги, персонал, параметры, требует, требует параметры, договор, доп. условия, заметки),",
     "разделы: «эффекты: заголовок» (дальше колонки и строки через |), «открывает: тип | название | цена | заметки», «улучшение: Название» (и его строки),",
     "строка «удалить» внутри раздела убирает таблицу, элемент «Открывает» или улучшение",
     "картинки — вложением к сообщению: первая станет баннером, остальные уйдут в галерею",
@@ -1617,7 +1629,7 @@ async function handleCommand(ctx, io, message, text) {
         case "шаблон":
         case "шаблоны":
             await safeReact(io, message.id, "✅");
-            await safeReplyChunked(io, CARD_TEMPLATE);
+            await safeReplyChunked(io, cardForShow(CARD_TEMPLATE));
             return;
 
         case "карточка":
@@ -2854,18 +2866,18 @@ function applyFieldsToTarget(ctx, target, fields) {
         }
     }
 
-    if (fields["доп-условия"] !== undefined) {
-        if (isNoWord(fields["доп-условия"])) {
+    if (fields["доп. условия"] !== undefined) {
+        if (isNoWord(fields["доп. условия"])) {
             if (obj.requirements && obj.requirements.other) {
                 delete obj.requirements.other;
                 if (Object.keys(obj.requirements).length === 0) delete obj.requirements;
-                diffs.push("доп-условия: убраны");
+                diffs.push("доп. условия: убраны");
             }
         } else {
-            const other = splitList(fields["доп-условия"], ";");
+            const other = splitList(fields["доп. условия"], ";");
             const old = (obj.requirements && Array.isArray(obj.requirements.other)) ? obj.requirements.other : null;
             if (!old || old.length !== other.length || old.some((x, i) => x !== other[i])) {
-                diffs.push("доп-условия обновлены");
+                diffs.push("доп. условия обновлены");
                 if (!obj.requirements) obj.requirements = {};
                 obj.requirements.other = other;
             }
@@ -3075,6 +3087,16 @@ function splitFieldLine(line) {
     return m ? { key: m[1].trim(), value: m[2].trim() } : null;
 }
 
+/* Показанную карточку присылают обратно как есть, с жирными
+ * подписями (cardForShow): "**статус:**" читается как "статус:",
+ * заголовок раздела "**эффекты: активные**" - как "эффекты: активные".
+ * Строки таблиц не трогает: у них звёздочки не при двоеточии и не
+ * вокруг всей строки */
+function stripCardMarks(line) {
+    return line.replace(/^\*\*([^*]{1,40}:)\*\*/, "$1")
+        .replace(/^\*\*([^*]{1,60})\*\*$/, "$1");
+}
+
 /* Разбор строк карточки (всё после строки команды): общие поля,
  * указания для картинок и разделы. Здесь проверяется только
  * синтаксис; смысл (есть ли такая постройка, таблица, улучшение)
@@ -3085,7 +3107,7 @@ function parseCardLines(lines) {
     const sections = [];
     let current = null;
     lines.forEach((raw, idx) => {
-        const line = String(raw).replace(/\r/g, "").trim();
+        const line = stripCardMarks(String(raw).replace(/\r/g, "").trim());
         if (!line) return;
         const m = line.match(CARD_SECTION_RE);
         if (m) {
@@ -3726,7 +3748,7 @@ function cardFieldLines(obj) {
     }
     if (Array.isArray(req.buildings) && req.buildings.length) lines.push("требует: " + req.buildings.join(", "));
     if (Array.isArray(req.contracts) && req.contracts.length) lines.push("договор: " + req.contracts.join(", "));
-    if (Array.isArray(req.other) && req.other.length) lines.push("доп-условия: " + req.other.map(escapeListValue).join("; "));
+    if (Array.isArray(req.other) && req.other.length) lines.push("доп. условия: " + req.other.map(escapeListValue).join("; "));
     if (Array.isArray(obj.params) && obj.params.length) lines.push("параметры: " + paramsLine(obj.params));
     if (Array.isArray(obj.notes) && obj.notes.length) lines.push("заметки: " + obj.notes.map(escapeListValue).join("; "));
     if (obj.paramsReplace) lines.push("замещает: да");
@@ -3752,7 +3774,9 @@ function unlockCardText(u) {
 }
 
 /* Карточка постройки - в том же формате, который бот принимает:
- * скопируй, поправь и отправь обратно */
+ * скопируй, поправь и отправь обратно. Это чистый текст (точно такой
+ * же собирает страница "Мастерская"); для показа в Discord подписи
+ * в нём делает жирными cardForShow */
 function buildingCardText(b) {
     const lines = ["!постройка " + b.name, ...cardFieldLines(b)];
     for (const table of effectsListOf(b)) {
@@ -3772,6 +3796,25 @@ function buildingCardText(b) {
     return lines.join("\n");
 }
 
+/* Карточка для показа в Discord: подписи полей и заголовки разделов
+ * жирным - карточку читают глазами, подпись должна отделяться от
+ * значения. Показанную карточку можно присылать обратно как есть:
+ * при разборе звёздочки снимаются (stripCardMarks). Жирным становятся
+ * только известные поля и разделы, строки таблиц и "удалить" - как
+ * были */
+function cardForShow(text) {
+    return String(text).split("\n").map((line) => {
+        const m = line.match(/^([^:|]{1,40}?)\s*:(.*)$/);
+        if (!m) return line;
+        const section = CARD_SECTION_RE.test(line);
+        if (!section && !FIELD_BY_ALIAS[normRu(m[1])]) return line;
+        /* "открывает" - строка таблицы: жирным только само слово, а
+         * заголовок "эффекты"/"улучшение" - целиком */
+        if (section && cardSectionKind(m[1]) !== "unlocks") return "**" + line + "**";
+        return "**" + m[1] + ":**" + m[2];
+    }).join("\n");
+}
+
 /* Показать карточку постройки. Улучшения отдельной карточки не
  * имеют - показываем карточку его постройки */
 async function cardShowCommand(ctx, io, message, rest) {
@@ -3788,7 +3831,7 @@ async function cardShowCommand(ctx, io, message, rest) {
         ? "«" + t.name + "» — это улучшение постройки «" + t.building.name + "», оно живёт в её карточке (блок «улучшение»). Поправь блок и отправь карточку обратно."
         : "Карточка «" + t.building.name + "» — поправь что нужно и отправь обратно. Лишние строки можно удалить: поменяется только то, что написано.";
     await safeReact(io, message.id, "✅");
-    await safeReplyChunked(io, intro + "\n\n" + buildingCardText(t.building));
+    await safeReplyChunked(io, intro + "\n\n" + cardForShow(buildingCardText(t.building)));
 }
 
 /* !постройка Название + строки: создать постройку или поменять её */
@@ -3803,7 +3846,7 @@ async function cardCommand(ctx, io, message, rest, formLines) {
 
     if (!rest && !hasLines) {
         await safeReact(io, message.id, "✅");
-        await safeReplyChunked(io, CARD_TEMPLATE);
+        await safeReplyChunked(io, cardForShow(CARD_TEMPLATE));
         return;
     }
     /* Только название (без строк и картинок) - показываем карточку:
@@ -3837,7 +3880,7 @@ const CARD_TEMPLATE = [
     "требует: Название другой постройки",
     "требует параметры: Достаток 3",
     "договор: Договор с «Аванпост Север»",
-    "доп-условия: нет дефицита в поселении",
+    "доп. условия: нет дефицита в поселении",
     "параметры: Производство +1",
     "заметки: первая заметка; вторая заметка",
     "",
@@ -4877,11 +4920,11 @@ async function selfTest() {
         io19.replies.filter((t) => t.includes("и так всё именно так")).length === cards.length &&
         rawBuildings() === before19);
     const barCard = io19.replies.find((t) => t.startsWith("Карточка «Бар Тёплого ветра»"));
-    check("заход 19: карточка напечатана в формате команды",
-        !!barCard && barCard.includes("!постройка Бар Тёплого ветра\nстатус: Построено\nпараметры: Отдых +2") &&
-        barCard.includes("эффекты: активные\nЭффект | Базовый\nВременные ПЗ после отдыха | 5") &&
-        barCard.includes("улучшение: Элитный алкоголь\nстатус: Построено") &&
-        barCard.includes("улучшение: Второй уровень\nстатус: Проект\nпараметры: Отдых +4\nзамещает: да"));
+    check("заход 19: карточка напечатана в формате команды, подписи жирные",
+        !!barCard && barCard.includes("!постройка Бар Тёплого ветра\n**статус:** Построено\n**параметры:** Отдых +2") &&
+        barCard.includes("**эффекты: активные**\nЭффект | Базовый\nВременные ПЗ после отдыха | 5") &&
+        barCard.includes("**улучшение: Элитный алкоголь**\n**статус:** Построено") &&
+        barCard.includes("**улучшение: Второй уровень**\n**статус:** Проект\n**параметры:** Отдых +4\n**замещает:** да"));
     check("заход 19: улучшение показывает карточку своей постройки",
         io19.replies.some((t) => t.includes("это улучшение постройки «Бар Тёплого ветра»") &&
             t.includes("!постройка Бар Тёплого ветра")));
@@ -4890,9 +4933,9 @@ async function selfTest() {
         io19.replies.some((t) => t.includes("не нашёл «Призрачная»")));
     const kuznyaShown = io19.replies.find((t) => t.startsWith("Карточка «Кузня на холме»"));
     check("заход 19: !постройка с одним названием показывает карточку",
-        !!kuznyaShown && kuznyaShown.includes("!постройка Кузня на холме\nстатус: Проект") &&
-        kuznyaShown.includes("заметки: первая; вторая с \\; внутри") &&
-        kuznyaShown.includes("открывает: Зачарование | Оружейная сталь | материалы 1000, золото 500 | редкая; по заказу"));
+        !!kuznyaShown && kuznyaShown.includes("!постройка Кузня на холме\n**статус:** Проект") &&
+        kuznyaShown.includes("**заметки:** первая; вторая с \\; внутри") &&
+        kuznyaShown.includes("**открывает:** Зачарование | Оружейная сталь | материалы 1000, золото 500 | редкая; по заказу"));
     check("заход 19: без изменений нет ни коммита, ни крика",
         !res19.text.includes("сайт обновится") && res19.ok);
 
@@ -5110,6 +5153,112 @@ async function selfTest() {
     check("заход 24: напечатанный «Открывает» без цены принимается обратно",
         !io24.replies.some((t) => t.includes("Аптечка")) &&
         bld.buildings.find((b) => b.name === "Кузня на холме").unlocks[1].notes.length === 2);
+
+    /* Заход 25: показанная карточка - с жирными подписями - уходит
+     * обратно как есть; показанный образец из !шаблон разбирается */
+    const io25 = makeIo();
+    const ctx25 = createCtx();
+    const shownCards = bld.buildings.map((b) => cardForShow(buildingCardText(b)));
+    const before25 = rawBuildings();
+    await handleMessages(ctx25, io25, shownCards.map((text) => fake(text)));
+    finishShift(ctx25, io25);
+    check("заход 25: карточка с жирными подписями принята обратно без изменений",
+        shownCards.every((t) => t.includes("\n**статус:**")) &&
+        io25.replies.filter((t) => t.includes("и так всё именно так")).length === shownCards.length &&
+        rawBuildings() === before25);
+    const templateShown = cardForShow(CARD_TEMPLATE);
+    const templateCard = templateShown.slice(templateShown.indexOf("!постройка"), templateShown.indexOf("\n\nКак это работает:"));
+    const templateParsed = parseCardLines(templateCard.split("\n").slice(1));
+    check("заход 25: показанный образец - с жирными подписями и разбирается без замечаний",
+        templateCard.includes("**доп. условия:** нет дефицита в поселении") &&
+        templateCard.includes("**эффекты: активные**") && templateCard.includes("**открывает:** Вариант обучения") &&
+        templateCard.includes("**улучшение: Второй уровень**") &&
+        !templateParsed.error && templateParsed.unknown.length === 0 && templateParsed.sections.length === 3);
+    const showSample = [
+        "!постройка X",
+        "статус: Проект",
+        "описание: Текст: с двоеточием",
+        "",
+        "эффекты: активные",
+        "Эффект | Базовый",
+        "**Важно** | 5 | 7",
+        "удалить",
+        "открывает: Тип | Название |  | заметка",
+        "улучшение: Крыша",
+        "статус: проект",
+    ].join("\n");
+    const showExpected = [
+        "!постройка X",
+        "**статус:** Проект",
+        "**описание:** Текст: с двоеточием",
+        "",
+        "**эффекты: активные**",
+        "Эффект | Базовый",
+        "**Важно** | 5 | 7",
+        "удалить",
+        "**открывает:** Тип | Название |  | заметка",
+        "**улучшение: Крыша**",
+        "**статус:** проект",
+    ].join("\n");
+    check("cardForShow: жирным - подписи полей и заголовки, таблица и «удалить» как были",
+        cardForShow(showSample) === showExpected);
+    check("stripCardMarks: показанная карточка читается как чистая",
+        showExpected.split("\n").map(stripCardMarks).join("\n") === showSample);
+
+    /* Заход 26: поле "доп. условия" - новое написание и все его варианты */
+    const io26 = makeIo();
+    const ctx26 = createCtx();
+    await handleMessages(ctx26, io26, [
+        fake("!постройка Кузня на холме\nдоп условия: вариант один", "Мастер"),
+        fake("!постройка Кузня на холме\nдоп.условия: вариант два"),
+        fake("!постройка Кузня на холме\n**доп. условия:** вариант три"),
+        fake("!постройка Кузня на холме\nдоп-условия: вариант четыре"),
+        fake("!постройка Кузня на холме\nдоп. условия: нет"),
+    ]);
+    finishShift(ctx26, io26);
+    bld = loadJson("data/buildings.json");
+    check("заход 26: «доп. условия» читается во всех написаниях, ответ - в новом",
+        io26.replies.filter((t) => t.includes("доп. условия обновлены")).length === 4 &&
+        io26.replies.some((t) => t.includes("доп. условия: убраны")) &&
+        !io26.replies.some((t) => t.includes("доп-условия")) &&
+        bld.buildings.find((b) => b.name === "Кузня на холме").requirements.other === undefined);
+
+    /* Заход 27: черновики всегда в конце списка построек */
+    const step27 = async (content) => {
+        const io = makeIo();
+        const ctx = createCtx();
+        await handleMessages(ctx, io, [fake(content, "Мастер")]);
+        finishShift(ctx, io);
+        return io;
+    };
+    await step27("!постройка Образец для проверки\nстатус: черновик");
+    /* название не должно начинаться со слова старой команды ("новая"),
+     * иначе бот прочтёт сообщение как "!постройка новая ..." */
+    await step27("!постройка Точка перед образцом\nописание: Обычная постройка.");
+    bld = loadJson("data/buildings.json");
+    const names27 = bld.buildings.map((b) => b.name);
+    check("заход 27: новая постройка встаёт перед черновиком",
+        names27[names27.length - 1] === "Образец для проверки" &&
+        names27[names27.length - 2] === "Точка перед образцом");
+    const io27a = await step27("!постройка Старая команда\nстатус: черновик");
+    bld = loadJson("data/buildings.json");
+    const names27a = bld.buildings.map((b) => b.name);
+    /* оба черновика - в конце, в том порядке, в каком шли в списке */
+    const expect27a = names27.filter((n) => n !== "Старая команда" && n !== "Образец для проверки")
+        .concat(["Старая команда", "Образец для проверки"]);
+    check("заход 27: постройка стала черновиком - уехала в конец, остальные по местам",
+        io27a.replies.some((t) => t.includes("Обновил «Старая команда»")) &&
+        JSON.stringify(names27a) === JSON.stringify(expect27a));
+    const io27b = await step27("!постройка Старая команда\nстатус: проект");
+    bld = loadJson("data/buildings.json");
+    const names27b = bld.buildings.map((b) => b.name);
+    const expect27b = expect27a.slice(0, -2).concat(["Старая команда", "Образец для проверки"]);
+    check("заход 27: вышла из черновиков - вернулась перед образцом, черновик снова последний",
+        io27b.replies.some((t) => t.includes("Обновил «Старая команда»")) &&
+        JSON.stringify(names27b) === JSON.stringify(expect27b));
+    check("заход 27: чистый текст карточки пишется без «доп-условия»",
+        !bld.buildings.some((b) => buildingCardText(b).includes("доп-условия")));
+
     /* Формат файла: 4 пробела, JSON живой */
     const raw = fs.readFileSync(LOGS_PATH, "utf8");
     check("формат: 4 пробела отступа, JSON без потерь",
@@ -5184,6 +5333,8 @@ module.exports = {
     HELP_TEXT,
     CARD_TEMPLATE,
     buildingCardText,
+    cardForShow,
+    draftsLast,
     parseCardLines,
     planCard,
     LOGS_PATH,
