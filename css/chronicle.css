@@ -154,8 +154,21 @@
     border-bottom: none;
 }
 
-.chronicle-log__table tbody tr:hover {
+/* Подсветка наведения ложится на ячейки, а не на строку: у строки
+   углы всегда квадратные, и у последней строки они вылезали бы за
+   скругление таблицы */
+.chronicle-log__table tbody tr:hover td {
     background-color: var(--bg-elevated);
+}
+
+/* Нижние угловые ячейки скругляются по таблице (радиус таблицы минус
+   её рамка) - вместе с подсветкой */
+.chronicle-log__table tbody tr:last-child td:first-child {
+    border-bottom-left-radius: 11px;
+}
+
+.chronicle-log__table tbody tr:last-child td:last-child {
+    border-bottom-right-radius: 11px;
 }
 
 /* Дата и длительность не переносятся посреди числа */

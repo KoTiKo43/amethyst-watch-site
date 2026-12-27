@@ -1,0 +1,475 @@
+/* ================================================================
+   workshop.css - СТРАНИЦА "МАСТЕРСКАЯ ПОСТРОЙКИ"
+   Подключается после base.css и layout.css.
+
+   Служебная страница: форма, которая собирает сообщение для бота.
+   Блоки:
+     workshop         - вводный текст и строка загрузки данных
+     workshop-form    - форма: группы, поля, повторяющиеся строки
+     workshop-block   - вложенный блок: таблица эффектов, элемент
+                        "Открывает", улучшение
+     workshop-result  - готовое сообщение и шаги отправки
+     workshop-bar     - липкая полоса с кнопкой "скопировать"
+   ================================================================ */
+
+/* ---------- Вводный текст ---------- */
+.workshop__intro {
+    color: var(--text-muted);
+    max-width: 760px;
+}
+
+.workshop__load {
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background-color: var(--bg-card);
+    color: var(--text);
+    font-size: 0.95em;
+}
+
+
+/* ---------- Форма ---------- */
+.workshop-form {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    margin-top: 20px;
+}
+
+.workshop-form__group {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 24px 20px 20px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background-color: var(--bg-card);
+}
+
+.workshop-form__legend {
+    position: absolute;
+    top: 0;
+    transform: translateY(-50%);
+    padding: 2px 14px;
+    margin-left: 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background-color: var(--bg-dark);
+    color: var(--amethyst-glow);
+    font-size: 1.1em;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.workshop-form__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+}
+
+.workshop-form__field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1 1 150px;
+    min-width: 0;
+}
+
+.workshop-form__field--grow {
+    flex: 2 1 240px;
+}
+
+/* Поле прямо в колонке (группа, тело блока): база 150px рассчитана
+   на строку, в колонке она задавала бы высоту - здесь поле по содержимому */
+.workshop-form__group > .workshop-form__field,
+.workshop-block__body > .workshop-form__field {
+    flex: none;
+}
+
+.workshop-form__label {
+    color: var(--amethyst-glow);
+    font-size: 0.95em;
+    font-weight: 600;
+}
+
+.workshop-form__input,
+.workshop-form__select,
+.workshop-form__textarea {
+    width: 100%;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background-color: var(--bg-elevated);
+    color: var(--text);
+    font: inherit;
+}
+
+.workshop-form__input::placeholder,
+.workshop-form__textarea::placeholder {
+    color: var(--text-muted);
+    opacity: 0.7;
+}
+
+.workshop-form__textarea {
+    resize: vertical;
+    min-height: 110px;
+}
+
+.workshop-form__textarea--short {
+    min-height: 0;
+}
+
+.workshop-form__input:focus-visible,
+.workshop-form__select:focus-visible,
+.workshop-form__textarea:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 1px;
+    border-color: var(--amethyst);
+}
+
+/* Выпадающий список со стрелкой, как на странице "Вступление" */
+.workshop-form__select {
+    appearance: none;
+    padding-right: 38px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23d9b24c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+    cursor: pointer;
+}
+
+.workshop-form__select option {
+    background-color: var(--bg-elevated);
+    color: var(--text);
+}
+
+/* Число в поле стоимости: без стрелок, они только мешают */
+.workshop-form__input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.workshop-form__input[type="number"]::-webkit-outer-spin-button,
+.workshop-form__input[type="number"]::-webkit-inner-spin-button {
+    margin: 0;
+    -webkit-appearance: none;
+}
+
+.workshop-form__hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.85em;
+}
+
+/* Галочки */
+.workshop-form__checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 24px;
+}
+
+.workshop-form__check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.workshop-form__checkbox {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    margin: 0;
+    accent-color: var(--amethyst);
+    cursor: pointer;
+}
+
+/* Повторяющиеся строки и блоки */
+.workshop-form__list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.workshop-form__list:empty {
+    display: none;
+}
+
+.workshop-form__add {
+    align-self: flex-start;
+    padding: 8px 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background-color: var(--bg-elevated);
+    color: var(--amethyst-glow);
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 0.2s ease-out, color 0.2s ease-out;
+}
+
+.workshop-form__add:hover {
+    border-color: var(--amethyst);
+    color: var(--gold);
+}
+
+.workshop-form__add:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 1px;
+}
+
+
+/* ---------- Строка "параметр + число" ---------- */
+.workshop-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 110px auto;
+    align-items: end;
+    gap: 12px;
+}
+
+.workshop-row__drop {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background-color: var(--bg-card);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 0.9em;
+    cursor: pointer;
+    transition: color 0.2s ease-out, border-color 0.2s ease-out;
+}
+
+.workshop-row__drop:hover {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.workshop-row__drop:focus-visible,
+.workshop-block__drop:focus-visible,
+.workshop-bar__copy:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 1px;
+}
+
+
+/* ---------- Вложенный блок: таблица, "Открывает", улучшение ---------- */
+.workshop-block {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+    padding: 22px 16px 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background-color: var(--bg-elevated);
+}
+
+.workshop-block__legend {
+    padding: 0 8px;
+    color: var(--amethyst-glow);
+    font-size: 0.95em;
+    font-weight: 600;
+}
+
+/* Инструменты блока прижаты вправо над телом */
+.workshop-block__tools {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px 20px;
+    font-size: 0.9em;
+}
+
+.workshop-block__remove {
+    color: var(--danger);
+    cursor: pointer;
+}
+
+.workshop-block__remove .workshop-form__checkbox {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--danger);
+}
+
+.workshop-block__drop {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 0.9em;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.workshop-block__drop:hover {
+    color: var(--amethyst-glow);
+}
+
+/* Тело блока: поля блоков идут с промежутком */
+.workshop-block__body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+/* Галочка "удалить" стоит: поля приглушены и выключены */
+.workshop-block__body.is-off {
+    opacity: 0.45;
+}
+
+
+/* ---------- Готовое сообщение ---------- */
+.workshop-result {
+    margin-top: 32px;
+}
+
+.workshop-result__status {
+    margin-bottom: 12px;
+    color: var(--success);
+}
+
+.workshop-result__status.is-problem {
+    color: var(--danger);
+}
+
+.workshop-result__problems {
+    margin: 0 0 16px;
+    padding-left: 20px;
+    color: var(--danger);
+}
+
+.workshop-result__problems li {
+    margin-bottom: 4px;
+}
+
+.workshop-result__problems li::marker {
+    color: var(--gold);
+}
+
+/* Текст команды моноширинным, без переносов - как вставится в Discord */
+.workshop-result__text {
+    display: block;
+    width: 100%;
+    margin-top: 8px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background-color: var(--bg-card);
+    color: var(--text);
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 14px;
+    line-height: 1.5;
+    white-space: pre;
+    overflow: auto;
+    resize: vertical;
+}
+
+.workshop-result__steps {
+    max-width: 760px;
+    margin: 16px 0 0;
+    padding-left: 20px;
+    color: var(--text-muted);
+}
+
+.workshop-result__steps li {
+    margin-bottom: 6px;
+}
+
+.workshop-result__steps li::marker {
+    color: var(--gold);
+}
+
+.workshop-result__steps code {
+    color: var(--gold);
+}
+
+
+/* ---------- Липкая полоса "скопировать" ---------- */
+/* Держится у нижнего края экрана, пока страница прокручивается */
+.workshop-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-top: 24px;
+    padding: 12px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background-color: var(--bg-card);
+    box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.25);
+}
+
+.workshop-bar__status {
+    color: var(--text-muted);
+    font-size: 0.95em;
+}
+
+/* Кнопка доступна - по ней бежит блеск (та же анимация, что у кнопки
+   отправки формы Вступления; ключевая анимация лежит в base.css) */
+.workshop-bar__copy {
+    padding: 10px 24px;
+    border: none;
+    border-radius: 8px;
+    background-image: linear-gradient(110deg,
+            var(--amethyst) 25%,
+            var(--glow) 50%,
+            var(--amethyst) 75%);
+    background-size: 200% 100%;
+    color: var(--bg-dark);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    animation: shimmer-slide 3.5s linear infinite;
+    transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+}
+
+.workshop-bar__copy:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px var(--shadow-strong);
+}
+
+/* Кнопка выключена (есть замечания): блеск стоит на месте посередине,
+   кнопка приглушена. Включается - блеск побежит с начала */
+.workshop-bar__copy:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+    animation: none;
+    background-position: 50% 0;
+}
+
+
+/* ---------- Адаптивность этой страницы ---------- */
+@media (max-width: 560px) {
+
+    .workshop-row {
+        grid-template-columns: minmax(0, 1fr) 90px auto;
+    }
+
+    .workshop-form__group {
+        padding-left: 14px;
+        padding-right: 14px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    /* Без анимаций: блеск стоит посередине, как у выключенной кнопки */
+    .workshop-bar__copy {
+        transition: none;
+        animation: none;
+        background-position: 50% 0;
+    }
+
+    .workshop-bar__copy:hover {
+        transform: none;
+    }
+}

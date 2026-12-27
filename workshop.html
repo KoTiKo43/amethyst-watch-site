@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Служебная страница: в меню её нет, поисковикам она не нужна -->
+    <meta name="robots" content="noindex" />
+    <title>Аметистовый дозор — Мастерская постройки</title>
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/layout.css" />
+    <link rel="stylesheet" href="css/workshop.css" />
+    <script src="js/card-command.js" defer></script>
+    <script src="js/workshop.js" defer></script>
+</head>
+
+<body>
+    <header class="site-header">
+        <a href="index.html" class="logo">Аметистовый дозор</a>
+    </header>
+    <nav class="main-nav">
+        <a href="index.html">Главная</a>
+        <a href="settlement.html">Поселение</a>
+        <a href="characters.html">Дозорные</a>
+        <a href="chronicle.html">Хроника</a>
+        <a href="lore.html">Лор</a>
+    </nav>
+
+    <main class="workshop">
+        <h1>Мастерская постройки</h1>
+        <p class="workshop__intro">
+            Служебная страница для Мастера. Заполняете форму — она собирает сообщение для бота:
+            одно сообщение — всё о постройке. Такой постройки нет — бот создаст её, есть — поправит.
+            Пустые поля бот не трогает.
+        </p>
+        <p class="workshop__load" id="workshop-load" aria-live="polite">
+            Загружаем список построек...
+        </p>
+
+        <form class="workshop-form" id="workshop-form" novalidate>
+            <fieldset class="workshop-form__group">
+                <legend class="workshop-form__legend">Какая постройка</legend>
+                <div class="workshop-form__field">
+                    <label class="workshop-form__label" for="building-pick">Начать с</label>
+                    <select class="workshop-form__select" id="building-pick">
+                        <option value="">Новая постройка</option>
+                    </select>
+                </div>
+                <div class="workshop-form__row">
+                    <div class="workshop-form__field workshop-form__field--grow">
+                        <label class="workshop-form__label" for="f-name">Название</label>
+                        <input class="workshop-form__input" type="text" id="f-name" list="names-list"
+                            maxlength="80" placeholder="Например, Кузня на холме" />
+                    </div>
+                    <div class="workshop-form__field">
+                        <label class="workshop-form__label" for="f-status">Статус</label>
+                        <select class="workshop-form__select" id="f-status">
+                            <option value="project" selected>Проект</option>
+                            <option value="built">Построено</option>
+                            <option value="draft">Черновик (страница не показывает)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="workshop-form__field">
+                    <label class="workshop-form__label" for="f-description">Описание</label>
+                    <textarea class="workshop-form__textarea" id="f-description" rows="3"
+                        placeholder="Что это и как выглядит"></textarea>
+                </div>
+            </fieldset>
+
+            <fieldset class="workshop-form__group">
+                <legend class="workshop-form__legend">Стоимость и условия</legend>
+                <div class="workshop-form__row">
+                    <div class="workshop-form__field">
+                        <label class="workshop-form__label" for="f-materials">Материалы</label>
+                        <input class="workshop-form__input" type="number" id="f-materials" min="0" step="any" />
+                    </div>
+                    <div class="workshop-form__field">
+                        <label class="workshop-form__label" for="f-gold">Золото</label>
+                        <input class="workshop-form__input" type="number" id="f-gold" min="0" step="any" />
+                    </div>
+                    <div class="workshop-form__field">
+                        <label class="workshop-form__label" for="f-merit">Заслуги</label>
+                        <input class="workshop-form__input" type="number" id="f-merit" min="0" step="any" />
+                    </div>
+                    <div class="workshop-form__field">
+                        <label class="workshop-form__label" for="f-staff">Персонал</label>
+                        <input class="workshop-form__input" type="number" id="f-staff" min="0" step="1" />
+                    </div>
+                </div>
+                <div class="workshop-form__row">
+                    <div class="workshop-form__field workshop-form__field--grow">
+                        <label class="workshop-form__label" for="f-requires">Требует построек</label>
+                        <input class="workshop-form__input" type="text" id="f-requires" list="names-list"
+                            placeholder="Через запятую: Каменный карьер, Кузница" />
+                    </div>
+                    <div class="workshop-form__field workshop-form__field--grow">
+                        <label class="workshop-form__label" for="f-contracts">Договор</label>
+                        <input class="workshop-form__input" type="text" id="f-contracts"
+                            placeholder="Договор с гильдией" />
+                    </div>
+                </div>
+                <div class="workshop-form__field">
+                    <span class="workshop-form__label">Требуемые параметры поселения</span>
+                    <div class="workshop-form__list" id="list-req-params"></div>
+                    <button type="button" class="workshop-form__add" data-add="reqParams">
+                        + Добавить требование
+                    </button>
+                </div>
+                <div class="workshop-form__row">
+                    <div class="workshop-form__field workshop-form__field--grow">
+                        <label class="workshop-form__label" for="f-other">Дополнительные условия</label>
+                        <textarea class="workshop-form__textarea workshop-form__textarea--short" id="f-other"
+                            rows="2" placeholder="По одному условию на строку"></textarea>
+                    </div>
+                    <div class="workshop-form__field workshop-form__field--grow">
+                        <label class="workshop-form__label" for="f-notes">Заметки</label>
+                        <textarea class="workshop-form__textarea workshop-form__textarea--short" id="f-notes"
+                            rows="2" placeholder="По одной заметке на строку"></textarea>
+                    </div>
+                </div>
+            </fieldset>
+
+            <fieldset class="workshop-form__group">
+                <legend class="workshop-form__legend">Бонусы к параметрам поселения</legend>
+                <div class="workshop-form__list" id="list-params"></div>
+                <button type="button" class="workshop-form__add" data-add="params">+ Добавить бонус</button>
+                <p class="workshop-form__hint">
+                    Названия берутся из раздела «Параметры лагеря» на странице «Поселение».
+                </p>
+            </fieldset>
+
+            <fieldset class="workshop-form__group">
+                <legend class="workshop-form__legend">Эффекты — таблицы в карточке</legend>
+                <div class="workshop-form__list" id="list-effects"></div>
+                <button type="button" class="workshop-form__add" data-add="effects">+ Добавить таблицу</button>
+                <p class="workshop-form__hint">
+                    Таблица с тем же заголовком, что уже есть у постройки, заменит её.
+                    У существующих таблиц есть галочка «удалить».
+                </p>
+            </fieldset>
+
+            <fieldset class="workshop-form__group">
+                <legend class="workshop-form__legend">Открывает — обучение, зачарование, услуга, снаряжение</legend>
+                <div class="workshop-form__list" id="list-unlocks"></div>
+                <button type="button" class="workshop-form__add" data-add="unlocks">+ Добавить элемент</button>
+            </fieldset>
+
+            <fieldset class="workshop-form__group">
+                <legend class="workshop-form__legend">Улучшения — уровни постройки</legend>
+                <div class="workshop-form__list" id="list-upgrades"></div>
+                <button type="button" class="workshop-form__add" data-add="upgrades">+ Добавить улучшение</button>
+                <p class="workshop-form__hint">
+                    Улучшение нельзя построить раньше самой постройки.
+                </p>
+            </fieldset>
+
+            <fieldset class="workshop-form__group">
+                <legend class="workshop-form__legend">Картинки</legend>
+                <div class="workshop-form__checks">
+                    <label class="workshop-form__check">
+                        <input class="workshop-form__checkbox" type="checkbox" id="p-banner" />
+                        Баннер карточки
+                    </label>
+                    <label class="workshop-form__check">
+                        <input class="workshop-form__checkbox" type="checkbox" id="p-banner-off" />
+                        Убрать баннер
+                    </label>
+                    <label class="workshop-form__check">
+                        <input class="workshop-form__checkbox" type="checkbox" id="p-reference" />
+                        Справочная картинка (листовка, свиток услуг)
+                    </label>
+                    <label class="workshop-form__check">
+                        <input class="workshop-form__checkbox" type="checkbox" id="p-reference-off" />
+                        Убрать справочную картинку
+                    </label>
+                    <label class="workshop-form__check">
+                        <input class="workshop-form__checkbox" type="checkbox" id="p-gallery" />
+                        Галерея
+                    </label>
+                </div>
+                <div class="workshop-form__row">
+                    <div class="workshop-form__field workshop-form__field--grow">
+                        <label class="workshop-form__label" for="p-reference-caption">Подпись справочной картинки</label>
+                        <input class="workshop-form__input" type="text" id="p-reference-caption"
+                            placeholder="Например, Прейскурант услуг" />
+                    </div>
+                    <div class="workshop-form__field workshop-form__field--grow">
+                        <label class="workshop-form__label" for="p-gallery-title">Название галереи</label>
+                        <input class="workshop-form__input" type="text" id="p-gallery-title"
+                            placeholder="Галерея" />
+                    </div>
+                </div>
+                <p class="workshop-form__hint" id="picture-order">
+                    Картинки не отмечены — вложения не нужны.
+                </p>
+                <p class="workshop-form__hint">
+                    Сами файлы загружаются в Discord: прикрепите их к сообщению с командой.
+                </p>
+            </fieldset>
+
+            <datalist id="names-list"></datalist>
+            <datalist id="params-list"></datalist>
+            <datalist id="unlock-types-list"></datalist>
+        </form>
+
+        <section class="workshop-result" aria-labelledby="result-heading">
+            <h2 id="result-heading">Готовое сообщение</h2>
+            <p class="workshop-result__status" id="result-status" aria-live="polite"></p>
+            <ul class="workshop-result__problems" id="result-problems" hidden></ul>
+            <label class="workshop-form__label" for="result-text">
+                Скопируйте целиком и отправьте боту в Discord одним сообщением
+            </label>
+            <textarea class="workshop-result__text" id="result-text" rows="14" readonly
+                wrap="off"></textarea>
+            <ol class="workshop-result__steps">
+                <li>Вставьте сообщение в канал бота. Текст можно поправить прямо в Discord —
+                    бот понимает тот же формат.</li>
+                <li>Отмеченные картинки прикрепите к этому же сообщению — в порядке,
+                    указанном в разделе «Картинки».</li>
+                <li>Отправьте. Бот отвечает примерно раз в 15 минут: ✅ — сделал,
+                    ❌ — напишет, что поправить.</li>
+                <li>Ошиблись — отправьте <code>!отмена</code>: бот отменит последнее изменение.</li>
+            </ol>
+        </section>
+
+        <div class="workshop-bar">
+            <span class="workshop-bar__status" id="bar-status" aria-live="polite"></span>
+            <button type="button" class="workshop-bar__copy" id="bar-copy">Скопировать сообщение</button>
+        </div>
+    </main>
+
+    <footer class="site-footer">
+        <p class="meta-info">
+            Сайт по Аметистовому дозору - кампейну Сказочника. Проводится по ролевой
+            системе D&D 5e
+        </p>
+    </footer>
+</body>
+
+</html>
