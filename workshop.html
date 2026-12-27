@@ -29,9 +29,10 @@
     <main class="workshop">
         <h1>Мастерская постройки</h1>
         <p class="workshop__intro">
-            Служебная страница для Мастера. Заполняете форму — она собирает сообщение для бота:
-            одно сообщение — всё о постройке. Такой постройки нет — бот создаст её, есть — поправит.
-            Пустые поля бот не трогает.
+            Служебная страница для Мастера. Заполняете форму — она собирает два готовых текста.
+            Сообщение для бота: одно сообщение — всё о постройке. Такой постройки нет — бот создаст её,
+            есть — поправит. Пустые поля бот не трогает. И пост на форум по стандартной форме —
+            вместе с текстом для ветки комментариев.
         </p>
         <p class="workshop__load" id="workshop-load" aria-live="polite">
             Загружаем список построек...
@@ -205,28 +206,60 @@
         </form>
 
         <section class="workshop-result" aria-labelledby="result-heading">
-            <h2 id="result-heading">Готовое сообщение</h2>
+            <h2 id="result-heading">Готовые тексты</h2>
             <p class="workshop-result__status" id="result-status" aria-live="polite"></p>
             <ul class="workshop-result__problems" id="result-problems" hidden></ul>
-            <label class="workshop-form__label" for="result-text">
-                Скопируйте целиком и отправьте боту в Discord одним сообщением
-            </label>
-            <textarea class="workshop-result__text" id="result-text" rows="14" readonly
-                wrap="off"></textarea>
+
+            <div class="workshop-result__box">
+                <label class="workshop-result__title" for="result-text">1. Сообщение боту</label>
+                <p class="workshop-form__hint">
+                    Скопируйте целиком и отправьте боту в Discord одним сообщением.
+                </p>
+                <textarea class="workshop-result__text" id="result-text" rows="14" readonly
+                    wrap="off"></textarea>
+            </div>
+
+            <div class="workshop-result__box">
+                <label class="workshop-result__title" for="post-text">2. Пост на форум</label>
+                <p class="workshop-form__hint">
+                    Заголовок темы — название постройки. Текст уже размечен (заголовок, жирные
+                    подписи); формулировки можно править прямо в Discord.
+                </p>
+                <textarea class="workshop-result__text workshop-result__text--prose" id="post-text"
+                    rows="20" readonly></textarea>
+            </div>
+
+            <div class="workshop-result__box" id="comments-box" hidden>
+                <label class="workshop-result__title" for="comments-text">3. Комментарии под постом</label>
+                <p class="workshop-form__hint">
+                    Подробности «Открывает», улучшения и заметки. Каждый блок между линиями
+                    <code>----</code> — отдельное сообщение в той же теме; сама линия в Discord не нужна.
+                </p>
+                <textarea class="workshop-result__text workshop-result__text--prose" id="comments-text"
+                    rows="12" readonly></textarea>
+                <p class="workshop-form__hint">Копировать по одному сообщению:</p>
+                <div class="workshop-result__copies" id="comment-copies"></div>
+            </div>
+
             <ol class="workshop-result__steps">
-                <li>Вставьте сообщение в канал бота. Текст можно поправить прямо в Discord —
-                    бот понимает тот же формат.</li>
+                <li>Скопируйте сообщение боту и вставьте его в канал бота. Текст можно поправить
+                    прямо в Discord — бот понимает тот же формат.</li>
                 <li>Отмеченные картинки прикрепите к этому же сообщению — в порядке,
                     указанном в разделе «Картинки».</li>
                 <li>Отправьте. Бот отвечает примерно раз в 15 минут: ✅ — сделал,
                     ❌ — напишет, что поправить.</li>
+                <li>Пост для игроков: скопируйте текст поста и создайте тему на форуме.
+                    Комментарии, если они есть, — по одному сообщению в ту же тему.</li>
                 <li>Ошиблись — отправьте <code>!отмена</code>: бот отменит последнее изменение.</li>
             </ol>
         </section>
 
         <div class="workshop-bar">
             <span class="workshop-bar__status" id="bar-status" aria-live="polite"></span>
-            <button type="button" class="workshop-bar__copy" id="bar-copy">Скопировать сообщение</button>
+            <div class="workshop-bar__buttons">
+                <button type="button" class="workshop-bar__copy" id="bar-copy">Скопировать команду</button>
+                <button type="button" class="workshop-bar__copy" id="bar-copy-post">Скопировать пост</button>
+            </div>
         </div>
     </main>
 

@@ -8,8 +8,9 @@
      workshop-form    - форма: группы, поля, повторяющиеся строки
      workshop-block   - вложенный блок: таблица эффектов, элемент
                         "Открывает", улучшение
-     workshop-result  - готовое сообщение и шаги отправки
-     workshop-bar     - липкая полоса с кнопкой "скопировать"
+   workshop-result  - готовые тексты, кнопки "скопировать" и шаги
+                        отправки
+   workshop-bar     - липкая полоса с кнопками "скопировать"
    ================================================================ */
 
 /* ---------- Вводный текст ---------- */
@@ -197,8 +198,9 @@
     display: none;
 }
 
-.workshop-form__add {
-    align-self: flex-start;
+/* Тихая кнопка: "добавить" в форме и "скопировать" у сообщений ветки */
+.workshop-form__add,
+.workshop-result__copy {
     padding: 8px 16px;
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -209,14 +211,21 @@
     transition: border-color 0.2s ease-out, color 0.2s ease-out;
 }
 
-.workshop-form__add:hover {
+.workshop-form__add:hover,
+.workshop-result__copy:hover {
     border-color: var(--amethyst);
     color: var(--gold);
 }
 
-.workshop-form__add:focus-visible {
+.workshop-form__add:focus-visible,
+.workshop-result__copy:focus-visible {
     outline: 2px solid var(--gold);
     outline-offset: 1px;
+}
+
+/* Кнопка "добавить" не растягивается на всю ширину строки */
+.workshop-form__add {
+    align-self: flex-start;
 }
 
 
@@ -321,9 +330,21 @@
 }
 
 
-/* ---------- Готовое сообщение ---------- */
+/* ---------- Готовые тексты ---------- */
 .workshop-result {
     margin-top: 32px;
+}
+
+.workshop-result__box {
+    margin-bottom: 24px;
+}
+
+.workshop-result__title {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--amethyst-glow);
+    font-size: 1.1em;
+    font-weight: 600;
 }
 
 .workshop-result__status {
@@ -365,6 +386,35 @@
     white-space: pre;
     overflow: auto;
     resize: vertical;
+}
+
+/* Пост и комментарии - обычный текст: длинные строки переносятся,
+   при копировании переносов не будет */
+.workshop-result__text--prose {
+    white-space: pre-wrap;
+}
+
+/* Кнопка "скопировать" на каждое сообщение для ветки: по порядку,
+   номер кнопки - номер блока в поле выше */
+.workshop-result__copies {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-top: 8px;
+}
+
+.workshop-result__copy {
+    max-width: 100%;
+    text-align: left;
+}
+
+/* Есть замечания - выключены вместе с остальными кнопками */
+.workshop-result__copy:disabled,
+.workshop-result__copy:disabled:hover {
+    border-color: var(--border);
+    color: var(--amethyst-glow);
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
 .workshop-result__steps {
@@ -409,6 +459,13 @@
 .workshop-bar__status {
     color: var(--text-muted);
     font-size: 0.95em;
+}
+
+/* Кнопка копирования для каждого готового текста */
+.workshop-bar__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
 }
 
 /* Кнопка доступна - по ней бежит блеск (та же анимация, что у кнопки

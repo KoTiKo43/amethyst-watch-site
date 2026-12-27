@@ -1,8 +1,9 @@
 "use strict";
 
-/* Мастерская постройки - форма, которая собирает сообщение для бота.
+/* Мастерская постройки - форма, которая собирает готовые тексты:
+ * сообщение для бота, пост на форум и сообщения для ветки комментариев.
  *
- * Формат сообщения и его проверки - в js/card-command.js (там же
+ * Формат текстов и их проверки - в js/card-command.js (там же
  * модель без DOM). Здесь только связь формы с моделью: читаем поля,
  * собираем повторяющиеся строки и блоки, показываем результат.
  *
@@ -23,9 +24,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const resultText = document.getElementById("result-text");
     const resultStatus = document.getElementById("result-status");
     const resultProblems = document.getElementById("result-problems");
+    const postText = document.getElementById("post-text");
+    const commentsBox = document.getElementById("comments-box");
+    const commentsText = document.getElementById("comments-text");
+    const commentCopies = document.getElementById("comment-copies");
     const barStatus = document.getElementById("bar-status");
-    const copyButton = document.getElementById("bar-copy");
     const pictureOrder = document.getElementById("picture-order");
+
+    /* Кнопка копирования для каждого готового текста целиком */
+    const copyButtons = [
+        { button: document.getElementById("bar-copy"), area: resultText },
+        { button: document.getElementById("bar-copy-post"), area: postText },
+    ];
 
     let buildings = []; // записи data/buildings.json
     let current = null; // запись, которой заполнена форма (null - новая)
@@ -420,12 +430,38 @@ document.addEventListener("DOMContentLoaded", () => {
         return problems;
     }
 
-    /* Пересобрать сообщение и список замечаний - на каждое изменение формы */
+    /* Кнопка "скопировать" на каждое сообщение для ветки. Пересобираем,
+     * только когда сообщения изменились, иначе кнопки будут заново
+     * создаваться на каждое нажатие клавиши */
+    let commentKey = ""; // какие сообщения сейчас на странице
+
+    function renderCommentCopies(blocks) {
+        const key = JSON.stringify(blocks);
+        if (key === commentKey) return commentCopies.querySelectorAll("button");
+        commentKey = key;
+        commentCopies.innerHTML = "";
+        const buttons = blocks.map((block, index) => {
+            const button = make("button", "workshop-result__copy", (index + 1) + ". " + block.title);
+            button.type = "button";
+            button.addEventListener("click", () => copyText(block.text, manualCopy));
+            return button;
+        });
+        commentCopies.append(...buttons);
+        return buttons;
+    }
+
+    /* Пересобрать готовые тексты и список замечаний - на каждое
+     * изменение формы */
     function update() {
         const card = readCard();
         const problems = cc.validate(card).concat(knownProblems(card));
 
         resultText.value = cc.build(card);
+        const texts = cc.postTexts(card);
+        postText.value = texts.post;
+        commentsText.value = texts.comments;
+        commentsBox.hidden = texts.comments === "";
+        const commentButtons = renderCommentCopies(cc.commentList(card));
         resultProblems.innerHTML = "";
         for (const problem of problems) {
             resultProblems.append(make("li", "", problem));
@@ -436,7 +472,12 @@ document.addEventListener("DOMContentLoaded", () => {
             : "Всё сходится, можно отправлять.";
         resultStatus.classList.toggle("is-problem", problems.length > 0);
         barStatus.textContent = problems.length ? "Замечаний: " + problems.length : "Можно копировать";
-        copyButton.disabled = problems.length > 0;
+        for (const { button } of copyButtons) {
+            button.disabled = problems.length > 0;
+        }
+        for (const button of commentButtons) {
+            button.disabled = problems.length > 0;
+        }
 
         const order = cc.pictureOrder(card.pictures);
         pictureOrder.textContent = order.length
@@ -494,19 +535,35 @@ document.addEventListener("DOMContentLoaded", () => {
         statusTimer = window.setTimeout(update, 2500);
     }
 
-    copyButton.addEventListener("click", async () => {
+    /* Копирует текст в буфер обмена; не вышло - запасной путь */
+    async function copyText(value, fallback) {
         try {
             if (!navigator.clipboard) throw new Error("clipboard unavailable");
-            await navigator.clipboard.writeText(resultText.value);
+            await navigator.clipboard.writeText(value);
             flashStatus("Скопировано");
         } catch (error) {
-            // Запасной путь: выделяем текст и копируем старым способом
-            resultText.focus();
-            resultText.select();
-            const copied = document.execCommand("copy");
-            flashStatus(copied ? "Скопировано" : "Не получилось: выделите текст в поле и скопируйте руками");
+            fallback();
         }
+    }
+
+    const MANUAL_COPY = "Не получилось: выделите текст в поле и скопируйте руками";
+
+    /* Копирует поле целиком. Запасный путь: выделяем текст в поле
+     * и копируем старым способом */
+    const copyFromField = (area) => copyText(area.value, () => {
+        area.focus();
+        area.select();
+        const copied = document.execCommand("copy");
+        flashStatus(copied ? "Скопировано" : MANUAL_COPY);
     });
+
+    /* У отдельного сообщения для ветки своего поля нет - выделять
+     * нечего, остаётся скопировать его из общего поля руками */
+    const manualCopy = () => flashStatus(MANUAL_COPY);
+
+    for (const { button, area } of copyButtons) {
+        button.addEventListener("click", () => copyFromField(area));
+    }
 
     /* ================================================================
        Данные: список построек и реестр параметров

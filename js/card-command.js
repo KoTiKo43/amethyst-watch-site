@@ -1,10 +1,16 @@
 "use strict";
 
-/* Карточка постройки - сообщение для бота Discord.
+/* Карточка постройки - два текста из одной формы.
  *
- * Формат тот же, что печатает сам бот (!карточка Название), поэтому
- * готовый текст можно править руками и отправлять обратно. Здесь
- * только чистые функции без DOM: страница "Мастерская"
+ * 1. Сообщение для бота Discord. Формат тот же, что печатает сам бот
+ *    (!карточка Название), поэтому готовый текст можно править руками
+ *    и отправлять обратно.
+ * 2. Пост на форум по стандартной форме (название, стоимость,
+ *    требования к эксплуатации, пассивный и активный эффект) и
+ *    сообщения для ветки комментариев к нему - подробности "Открывает",
+ *    улучшения, заметки, каждое уходит в ветку отдельно.
+ *
+ * Здесь только чистые функции без DOM: страница "Мастерская"
  * (js/workshop.js) собирает из формы модель и отдаёт сюда, а владелец
  * сайта может подключить этот файл в Node и сверить формат с ботом.
  *
@@ -94,6 +100,10 @@
         filledParamRows(up.requires && up.requires.params).length === 0 &&
         isBlank(up.requires && up.requires.buildings) && isBlank(up.requires && up.requires.contracts) &&
         isBlank(up.notes) && !up.replace;
+
+    /* Таблица формы, в которой ничего не написано */
+    const isBlankTable = (table) => !table.remove &&
+        isBlank(table.caption) && isBlank(table.columns) && isBlank(table.rows);
 
     function plural(n, one, few, many) {
         const n10 = n % 10;
@@ -306,7 +316,7 @@
         if (pic.gallery) lines.push("галерея: " + (oneLine(pic.galleryTitle) || "Галерея"));
 
         for (const table of card.effects || []) {
-            if (!table.remove && isBlank(table.caption) && isBlank(table.columns) && isBlank(table.rows)) continue;
+            if (isBlankTable(table)) continue;
             lines.push("", "эффекты: " + captionForCommand(table.caption));
             if (table.remove) {
                 lines.push("удалить");
@@ -358,6 +368,163 @@
         }
 
         return lines.join("\n");
+    }
+
+    /* ================================================================
+       Текст поста на форум
+       ================================================================ */
+    /* Пост собирается по стандартной форме: название, стоимость
+       строительства, требования к эксплуатации, пассивный и активный
+       эффект. То, что в настоящих постах идёт ниже текста - подробности
+       "Открывает", улучшения, заметки - собирается вторым текстом, для
+       ветки комментариев */
+
+    const ACTIVE_CAPTIONS = ["активный эффект", "активные эффекты", "активный", "активные"];
+    const PASSIVE_CAPTIONS = ["пассивный эффект", "пассивные эффекты", "пассивный", "пассивные"];
+
+    const isCaption = (caption, words) => words.includes(normRu(caption));
+    const num = (value) => (isBlank(value) ? "-" : String(value).trim());
+    const signed = (value) => (Number(String(value).trim()) >= 0 ? "+" : "") + String(value).trim();
+    const liveUnlocks = (card) => (card.unlocks || []).filter((u) => !u.remove && !isBlankUnlock(u));
+    const liveUpgrades = (card) => (card.upgrades || []).filter((up) => !up.remove && !isBlankUpgrade(up));
+
+    /* Цена одной строкой: "материалы 100, заслуги 5000" */
+    const costLine = (cost) => COST_FIELDS
+        .filter(([, key]) => !isBlank(cost && cost[key]))
+        .map(([label, key]) => label + " " + String(cost[key]).trim())
+        .join(", ");
+
+    /* Условия строительства одной строкой: заслуги, пороги параметров,
+     * нужные постройки, договоры */
+    function buildConditions(obj) {
+        const parts = [];
+        const req = obj.requires || {};
+        if (!isBlank(obj.cost && obj.cost.merit)) parts.push("заслуги " + String(obj.cost.merit).trim());
+        for (const p of filledParamRows(req.params)) {
+            parts.push(String(p.name).trim() + " " + String(p.min).trim() + " или больше");
+        }
+        const buildings = oneLine(req.buildings).split(",").map((name) => name.trim()).filter(Boolean);
+        if (buildings.length) parts.push("требуется постройка — " + buildings.join(", "));
+        const contracts = oneLine(req.contracts);
+        if (contracts) {
+            /* название договора может начинаться со слова "договор" -
+             * тогда не повторяем его */
+            const isTitled = /^договор/.test(normRu(contracts));
+            parts.push(isTitled ? contracts.charAt(0).toUpperCase() + contracts.slice(1) : "договор — " + contracts);
+        }
+        return parts.join(" / ");
+    }
+
+    /* Строки таблицы для поста: одна колонка - просто текст, две -
+     * жирная подпись и текст, три и больше - ячейки через "|" (тогда
+     * перед строками идёт строка колонок, иначе не понять, что где) */
+    function tableLines(table) {
+        const lines = [];
+        const columns = splitCells(table.columns || "");
+        if (columns.length >= 3) lines.push(columns.join(" | "));
+        for (const row of listLines(table.rows)) {
+            const cells = splitCells(row);
+            if (cells.length === 1) lines.push(cells[0]);
+            else if (cells.length === 2) lines.push("**" + cells[0] + ":** " + cells[1]);
+            else lines.push(cells.join(" | "));
+        }
+        return lines;
+    }
+
+    /* Таблица эффектов попадает в пост не целиком: активные - в раздел
+       "Активный эффект", все остальные (пассивные и со своим заголовком,
+       вроде "Добыча") - в "Пассивный эффект"; свой заголовок идёт перед
+       строками */
+    function effectLines(card) {
+        const passive = [];
+        const active = [];
+        for (const table of card.effects || []) {
+            if (table.remove || isBlankTable(table)) continue;
+            const lines = tableLines(table);
+            if (isCaption(table.caption, ACTIVE_CAPTIONS)) {
+                active.push(...lines);
+            } else if (isCaption(table.caption, PASSIVE_CAPTIONS)) {
+                passive.push(...lines);
+            } else {
+                passive.push(String(table.caption).trim() + ":", ...lines);
+            }
+        }
+        return { passive, active };
+    }
+
+    const paramLine = (p) => "Параметр " + String(p.name).trim() + " " + signed(p.bonus);
+
+    /* Возвращает { post, comments }: текст поста и текст для ветки
+       комментариев (пустой, если комментировать нечего) */
+    function postTexts(card) {
+        const name = String(card.name || "").trim();
+        const post = ["# Название Строения:" + (name ? " " + name : "")];
+        if (!isBlank(card.description)) post.push("", ...listLines(card.description));
+
+        post.push("", "**Стоимость Строительства:**",
+            "Материалы: " + num(card.cost && card.cost.materials),
+            "Золото: " + num(card.cost && card.cost.gold),
+            "Доп. условия: " + (buildConditions(card) || "-"));
+        const other = listLines(card.other).join("; ");
+        post.push("", "**Требования к эксплуатации:**",
+            "Персонал: " + num(card.staff),
+            "Доп. условия: " + (other || "-"));
+
+        const { passive, active } = effectLines(card);
+        const passiveLines = filledParamRows(card.params).map(paramLine).concat(passive);
+        post.push("", "**Пассивный Эффект:**");
+        post.push(...(passiveLines.length ? passiveLines : ["Нет Пассивных Эффектов"]));
+        post.push("", "**Активный Эффект:**");
+        post.push(...(active.length ? active : ["Нет Активных Эффектов"]));
+
+        const unlocks = liveUnlocks(card);
+        if (unlocks.length) {
+            post.push("");
+            for (const u of unlocks) {
+                post.push("Открывает " + String(u.label).trim() + ": **" + String(u.name).trim() + "**");
+            }
+        }
+
+        /* В ветке каждое сообщение уходит отдельно. В поле страницы они
+         * разделены линией "----" - так же, как в сохранённых постах */
+        const comments = commentList(card).map((block) => block.text).join("\n\n----\n\n");
+        if (comments) post.push("", "Ветка комментариев ниже");
+        return { post: post.join("\n"), comments };
+    }
+
+    /* Сообщения для ветки комментариев: по одному на каждый "Открывает"
+     * и улучшение, в конце - заметки к постройке. title - короткое имя
+     * сообщения (для подписи кнопки), text - готовый текст без
+     * разделителей */
+    function commentList(card) {
+        const blocks = [];
+        for (const u of liveUnlocks(card)) {
+            const name = String(u.name).trim();
+            const lines = ["# " + name];
+            const cost = costLine(u.cost);
+            if (cost) lines.push("**Стоимость:** " + cost);
+            lines.push(...listLines(u.notes));
+            blocks.push({ title: name || String(u.label).trim() || "Открывает", text: lines.join("\n") });
+        }
+        for (const up of liveUpgrades(card)) {
+            const title = "Улучшение «" + String(up.name).trim() + "»" +
+                (up.status === "built" ? "" : " — проект");
+            const lines = ["**" + title + "**"];
+            const cost = costLine(up.cost);
+            if (cost) lines.push("Стоимость строительства: " + cost);
+            const conditions = buildConditions(up);
+            if (conditions) lines.push("Доп. условия: " + conditions);
+            if (!isBlank(up.staff)) lines.push("Персонал: " + String(up.staff).trim());
+            const effects = filledParamRows(up.params)
+                .map((p) => paramLine(p) + (up.replace ? " (вместо бонуса постройки)" : ""));
+            if (effects.length) lines.push("Пассивный эффект: " + effects.join("; "));
+            if (!isBlank(up.description)) lines.push(...listLines(up.description));
+            lines.push(...listLines(up.notes));
+            blocks.push({ title, text: lines.join("\n") });
+        }
+        const notes = listLines(card.notes);
+        if (notes.length) blocks.push({ title: "Заметки", text: notes.join("\n") });
+        return blocks;
     }
 
     /* Порядок вложений к сообщению: что каким по счёту файлом
@@ -446,6 +613,8 @@
         captionForCommand,
         captionKind,
         cardFromBuilding,
+        postTexts,
+        commentList,
         normRu,
         SUBCOMMAND_WORDS,
         STATUS_LABELS,
