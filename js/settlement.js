@@ -2130,10 +2130,150 @@ function runFlip(opening, closing) {
        растягивания по высоте строки (все три правила - в CSS) */
     grid.classList.add("is-flipping");
 
+    /* Финальные высоты соседей. Пока идёт полёт, карточки не тянутся
+       на высоту ряда (align-self: start в правиле is-flipping) - иначе
+       они дёргались бы в самый разгар анимации. Но без мостика они
+       прыгали и в конце: класс снимался, и соседи разом вытягивались
+       на высоту ряда. Поэтому меряем раскладку, которая получится в
+       конце, и до неё высоту соседей ведём мостиком height - тем же
+       темпом, что и полёт.
+
+       Замер - на один JS-такт, промежуточный кадр не рисуется: на
+       время снимаем is-flipping (чтобы действовало растягивание),
+       закрываем закрывающиеся, раскрываемому ставим развернутое досье,
+       ширины отпускаем в естественные.
+
+       Летящие с прошлой серии карточки замеру мешают: до их inline-целей
+       переходы ещё едут, и замер ловил бы середину полёта вместо
+       финала. Поэтому на время замера снимаем с карточек всё "полётное"
+       (переходы, мостик высоты, ширины, треки, высоту баннера, едущее
+       досье). Видимые значения после замера не теряются: коробку и
+       баннер инверсия ниже замораживает по прямоугольникам FIRST,
+       видимые треки и прерванное досье возвращаем здесь же */
+    const finalHeights = new Map();
+    (function () {
+        const saved = cards.map((card) => {
+            const banner = card.querySelector(".card__banner");
+            const reveal = card.querySelector(".card__reveal");
+            const flight = {
+                open: card.open,
+                width: card.style.width,
+                height: card.style.height,
+                /* Треки вернём не целью прошлой серии, а видимыми: с них
+                   инверсия стартует новый полёт */
+                tracks: card.style.gridTemplateColumns,
+                bannerHeight: banner !== null ? banner.style.height : "",
+                dossier: null // видимая развернутость досье, доля 0..1
+            };
+
+            if (flight.tracks !== "") {
+                flight.tracks = getComputedStyle(card).gridTemplateColumns;
+            }
+
+            const flying = reveal.getAnimations().find(
+                (animation) => animation.transitionProperty === "grid-template-rows"
+            );
+
+            if (flying !== undefined) {
+                /* Ход перехода уже с учётом его кривой. Конец перехода -
+                   1fr, пока is-open стоит, и 0fr после его снятия */
+                const progress = flying.effect.getComputedTiming().progress;
+
+                if (typeof progress === "number") {
+                    const target = reveal.classList.contains("is-open") ? 1 : 0;
+
+                    flight.dossier = (1 - target) * (1 - progress) + target * progress;
+                }
+            }
+
+            return flight;
+        });
+
+        grid.classList.remove("is-flipping");
+        for (const [index, card] of cards.entries()) {
+            const banner = card.querySelector(".card__banner");
+            const reveal = card.querySelector(".card__reveal");
+
+            card.style.transition = "none";
+            card.style.height = "";
+            card.style.width = "";
+            card.style.gridTemplateColumns = "";
+
+            if (banner !== null) {
+                banner.style.transition = "none";
+                banner.style.height = "";
+            }
+
+            /* Закрытыми в итоге стоят закрываемые и "осиротевшие" (их
+               закрытие прервала эта серия). У раскрываемых [open] уже
+               стоит, но is-open им дают только в PLAY - развернутым
+               досье здесь стоит лишь на время замера */
+            const willClose = closing.includes(card) ||
+                (!opening.includes(card) && card.open &&
+                    !reveal.classList.contains("is-open"));
+
+            if (willClose) {
+                card.open = false;
+                continue;
+            }
+
+            /* Едущее досье замирает на цели своего перехода */
+            if (opening.includes(card) || saved[index].dossier !== null) {
+                reveal.style.transition = "none";
+            }
+
+            if (opening.includes(card)) {
+                reveal.classList.add("is-open");
+            }
+        }
+        for (const card of cards) {
+            finalHeights.set(card, card.getBoundingClientRect().height);
+        }
+        for (const [index, card] of cards.entries()) {
+            const flight = saved[index];
+            const reveal = card.querySelector(".card__reveal");
+
+            card.open = flight.open;
+            card.style.height = flight.height;
+            card.style.width = flight.width;
+            card.style.gridTemplateColumns = flight.tracks;
+
+            const banner = card.querySelector(".card__banner");
+
+            if (banner !== null) {
+                banner.style.height = flight.bannerHeight;
+            }
+
+            if (opening.includes(card)) {
+                reveal.classList.remove("is-open");
+            }
+
+            /* Досье возвращаем к жизни от ВИДИМОЙ развернутости: у
+               раскрываемой она нулевая (is-open снимаем здесь), у
+               прерванной - середина её перехода. Сначала фиксируем её
+               в fr, даём браузеру пересчитать стили и отпускаем.
+               Без пересчёта браузер увидел бы смену трека уже с
+               включённым переходом и стартовал бы не от того значения:
+               досье раскрывалось бы скачком */
+            const fraction = flight.dossier !== null ? flight.dossier
+                : (opening.includes(card) ? 0 : null);
+
+            if (fraction !== null) {
+                reveal.style.transition = "none";
+                reveal.style.gridTemplateRows = fraction + "fr";
+                void reveal.offsetHeight;
+                reveal.style.gridTemplateRows = "";
+                reveal.style.transition = "";
+            }
+        }
+        grid.classList.add("is-flipping");
+    })();
+
     /* ---------- INVERT ---------- */
     const widthTargets = new Map();  // карточка -> ширина в конце (px)
     const trackTargets = new Map();  // карточка -> grid-template-columns
     const bannerTargets = new Map(); // карточка -> { banner, height }
+    const heightTargets = new Map(); // сосед -> финальная высота (px)
 
     for (const card of cards) {
         /* transform должен встать мгновенно - гасим переходы на кадр
@@ -2156,6 +2296,31 @@ function runFlip(opening, closing) {
         }
 
         const inRun = opening.includes(card) || closing.includes(card);
+
+        /* Сосед (не участник серии): видимой высотой управляет мостик
+           height. Без него карточка в полёте стоит на естественной
+           высоте (правило is-flipping отменяет растягивание) и прыгает
+           дважды: в начале - с высоты ряда на свою, в конце - обратно.
+           Мостик держит видимую высоту "до" и ведёт её к финальной.
+
+           Участники серии - тем же мостиком, только всегда: их ряд
+           может быть выше их собственной высоты. Сворачиваемая кончает
+           полёт не на своей высоте, а сразу на высоте ряда; раскрываемая
+           не проваливается в момент клика. Досье при этом меняется
+           внутри коробки, и места всегда хватает.
+
+           Журналы (они не в сетке построек) мостиком не трогаем: их
+           коробка одна в своем ряду и никуда не растягивается, а полёт
+           вёлся бы с обрезкой досье */
+        const finalHeight = finalHeights.get(card);
+        const wasStretched = Math.abs(now.height - was.height) > 1;
+        const willChange = Math.abs(finalHeight - was.height) > 1;
+        const isBuilding = inRun && grid.contains(card);
+
+        if (isBuilding || (!inRun && (wasStretched || willChange))) {
+            card.style.height = was.height + "px";
+            heightTargets.set(card, finalHeight);
+        }
 
         /* Ширина анимируется у участников серии - и у карточек, чья
            ширина уже летит с прошлой серии (их надо перенацелить).
@@ -2208,11 +2373,17 @@ function runFlip(opening, closing) {
            (ширина-цель, у закрывающейся - ещё и без [open]), меряем
            естественную высоту баннера и естественные треки, возвращаем
            всё как было. Промежуточные кадры не рисуются - это один
-           JS-такт */
+           JS-такт.
+
+           Полётные треки на это время снимаем: у летящей с прошлой
+           серии карточки они ещё в пути, и цель, измеренная поверх
+           них, была бы не конечной, а случайной */
         const savedWidth = card.style.width;
         const savedOpen = card.open;
+        const savedTracks = card.style.gridTemplateColumns;
 
         card.style.width = widthTargets.get(card) + "px";
+        card.style.gridTemplateColumns = "";
         banner.style.height = "";
 
         if (closingDir) {
@@ -2240,6 +2411,7 @@ function runFlip(opening, closing) {
             card.open = savedOpen;
         }
         card.style.width = savedWidth;
+        card.style.gridTemplateColumns = savedTracks;
         /* Возвращаем заморозку высоты: transition не умеет ехать из
            auto, оба конца мостика обязаны быть в пикселях */
         banner.style.height = beforeBanners.get(card).height + "px";
@@ -2251,11 +2423,15 @@ function runFlip(opening, closing) {
            достаточно мостика высоты */
         if (currentTracks.split(" ").length === 2) {
             if (openingDir) {
-                /* Старт строим сами: первая колонка во всю ТЕКУЩУЮ
-                   ширину - баннер начинает ровно со своего закрытого
-                   размера, вторая (досье) пока схлопнута в ноль */
-                card.style.gridTemplateColumns =
-                    before.get(card).width + "px 0px";
+                /* Старт у летящей с прошлой серии - её видимые треки
+                   (их вернул замер финальных высот): иначе досье-
+                   колонка схлопнулась бы в ноль скачком. У свежей
+                   раскрываемой строим сами: первая колонка во всю
+                   ТЕКУЩУЮ ширину - баннер начинает ровно со своего
+                   закрытого размера, вторая (досье) схлопнута в ноль */
+                card.style.gridTemplateColumns = savedTracks !== ""
+                    ? currentTracks
+                    : before.get(card).width + "px 0px";
                 trackTargets.set(card, openTracks);
             } else {
                 /* Свёртывание: баннер растёт из сайдбара в постер,
@@ -2287,6 +2463,15 @@ function runFlip(opening, closing) {
         if (event.target === event.currentTarget &&
             event.propertyName === "grid-template-rows") {
             finish();
+        }
+    }
+
+    /* Соседи доехали до финальной высоты: снимаем мостик и тем же
+       тактом возвращаем растягивание (снимая is-flipping) - ряд сейчас
+       ровно той высоты, до которой они доехали, скачка нет */
+    function releaseHeights() {
+        for (const card of heightTargets.keys()) {
+            card.style.height = "";
         }
     }
 
@@ -2326,14 +2511,24 @@ function runFlip(opening, closing) {
         for (const card of cards) {
             const reveal = card.querySelector(".card__reveal");
 
-            if (card.open && !reveal.classList.contains("is-open")) {
-                const was = card.getBoundingClientRect().height;
-                card.open = false;
-                const now = card.getBoundingClientRect().height;
+            if (!card.open || reveal.classList.contains("is-open")) {
+                continue;
+            }
 
-                if (Math.abs(was - now) > 1) {
-                    bridged.push({ card: card, from: was, to: now });
-                }
+            /* На мостике height коробка уже доехала до финальной высоты
+               и держит её до снятия is-flipping: закрыть - и достаточно,
+               перезамер и второй мостик не нужны */
+            if (heightTargets.has(card)) {
+                card.open = false;
+                continue;
+            }
+
+            const was = card.getBoundingClientRect().height;
+            card.open = false;
+            const now = card.getBoundingClientRect().height;
+
+            if (Math.abs(was - now) > 1) {
+                bridged.push({ card: card, from: was, to: now });
             }
         }
 
@@ -2362,6 +2557,7 @@ function runFlip(opening, closing) {
         }
 
         if (bridged.length === 0) {
+            releaseHeights();
             grid.classList.remove("is-flipping");
             return;
         }
@@ -2373,8 +2569,17 @@ function runFlip(opening, closing) {
             item.card.style.height = item.from + "px";
         }
 
+        /* В фоновой вкладке кадры запаздывают: таймер ниже может
+           снять мостик раньше, чем выполнится старт transition'а.
+           Поздний старт тогда вернул бы коробке снятую высоту */
+        let bridgeReleased = false;
+
         requestAnimationFrame(function () {
             requestAnimationFrame(function () {
+                if (bridgeReleased) {
+                    return;
+                }
+
                 for (const item of bridged) {
                     item.card.style.transition =
                         "height " + duration + " " + easing;
@@ -2391,11 +2596,13 @@ function runFlip(opening, closing) {
                 return; // серию сменили: новая серия всё подчистила сама
             }
 
+            bridgeReleased = true;
             for (const item of bridged) {
                 item.card.style.height = "";
                 item.card.style.transition = "";
             }
 
+            releaseHeights();
             grid.classList.remove("is-flipping");
         }, parseFloat(duration) * 1000 + 150);
     }
@@ -2430,14 +2637,17 @@ function runFlip(opening, closing) {
 
             /* Ширина, позиция и треки колонок - тем же темпом, что и
                высота. Треки интерполируются попарно (px с px), так что
-               первая колонка и баннер в ней едут плавно */
+               первая колонка и баннер в ней едут плавно. Соседям тем же
+               переходом едет и высота (мостик к высоте ряда) */
             const transition =
                 "width " + duration + " " + easing + ", " +
                 "transform " + duration + " " + easing + ", " +
                 "grid-template-columns " + duration + " " + easing;
+            const heightTransition = ", height " + duration + " " + easing;
 
             for (const card of cards) {
-                card.style.transition = transition;
+                card.style.transition = transition +
+                    (heightTargets.has(card) ? heightTransition : "");
                 card.style.transform = "";
 
                 if (widthTargets.has(card)) {
@@ -2446,6 +2656,10 @@ function runFlip(opening, closing) {
 
                 if (trackTargets.has(card)) {
                     card.style.gridTemplateColumns = trackTargets.get(card);
+                }
+
+                if (heightTargets.has(card)) {
+                    card.style.height = heightTargets.get(card) + "px";
                 }
             }
 
