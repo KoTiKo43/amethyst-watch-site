@@ -876,9 +876,11 @@ function renderUpgrade(up) {
         "<li>Параметр: " + esc(p.name) + " <b>" + bonusText(p.bonus) + "</b></li>"
     );
 
-    /* Заметки - свободный текст; числа со знаком (+2) выделяем золотым */
+    /* Заметки - свободный текст; числа со знаком (+2) выделяем золотым.
+       Записки идут рукописной строкой (блок note), чтобы отличаться
+       от строк-правил выше */
     for (const note of up.notes || []) {
-        items.push("<li>" + boldSigned(note) + "</li>");
+        items.push('<li class="note">' + boldSigned(note) + "</li>");
     }
 
     return `
@@ -897,6 +899,7 @@ function renderUpgrade(up) {
 
 /* Примечания постройки - свободный текст: дополнения к инфе,
    которые ГМ оставлял в комментариях к посту или прямо в статье.
+   Лежат листком-запиской (рукописный шрифт, блок note--sheet).
    Числа со знаком подсвечиваются золотом, как в заметках
    улучшений */
 function notesBlock(notes) {
@@ -908,7 +911,7 @@ function notesBlock(notes) {
 
     return `
         <h4>Примечания</h4>
-        <ul class="card__notes">
+        <ul class="card__notes note note--sheet">
           ${list.map((note) => "<li>" + boldSigned(note) + "</li>").join("\n          ")}
         </ul>`;
 }
@@ -932,11 +935,13 @@ function renderUnlock(u) {
         "<li>" + boldSigned(note) + "</li>"
     );
 
+    /* Заметки внутри - записки (блок note): панель "Открывает" уже
+       своя рамка, хватает рукописной строки */
     return `
         <details class="unlock">
           <summary><span class="unlock__kind">${esc(u.label)}:</span> ${esc(u.name)}</summary>
           ${costBlock(u.cost, "")}
-          <ul>
+          <ul class="note">
             ${items.join("\n            ")}
           </ul>
         </details>`;

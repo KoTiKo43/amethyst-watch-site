@@ -1,6 +1,7 @@
 /* ================================================================
    components.css - ОБЩИЕ БЛОКИ, НУЖНЫЕ НЕСКОЛЬКИМ СТРАНИЦАМ
-   Подключается третьим (там, где нужен: "Поселение" и "Дозорные").
+   Подключается третьим (там, где нужен: "Поселение", "Дозорные"
+   и "Хроника").
 
    Блок card - "карточка-досье": общая коробка с фоном, рамкой
    и реакцией на наведение. Конкретные виды карточек достраивают
@@ -9,6 +10,10 @@
 
    Блок meta-line - строка мелких фактов через разделитель "·"
    (персонал, стоимость, дискорд-ники и т.п.).
+
+   Блоки note и paper - рамки для текстов игрового мира: записка
+   Мастера (рукописная) и лист с отчётом или письмом. Шрифт
+   записки (Caveat) подключён здесь же.
 
    Блок card__status - бейдж статуса в шапке карточки. Базовый
    вид нейтральный; цвета вариантов живут в файлах страниц:
@@ -62,6 +67,82 @@
 .meta-line__label {
     color: var(--text);
     font-weight: 600;
+}
+
+
+/* ---------- Шрифт записок: Caveat ---------- */
+/* Рукописный шрифт с полной кириллицей. Свободная лицензия SIL Open
+   Font License - текст лежит рядом с файлами (fonts/caveat/OFL.txt).
+   Файла два: браузер берёт кириллицу и латиницу отдельно и не качает
+   лишних алфавитов */
+@font-face {
+    font-family: "Caveat";
+    src: url("../fonts/caveat/caveat-cyrillic-400.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+    font-family: "Caveat";
+    src: url("../fonts/caveat/caveat-latin-400.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122;
+}
+
+
+/* ---------- Блок note: записка ---------- */
+/* Рукописная строка для "живых" пометок - того, что написано от
+   себя, а не по правилам: примечания к постройке, заметки улучшений
+   и блоков "Открывает". У шрифта одно начертание, поэтому числа со
+   знаком в записке выделяются золотым цветом, а не жирностью.
+   Пользуются settlement.css и settlement.js */
+.note {
+    font-family: "Caveat", "Segoe UI", cursive;
+    font-size: 1.35rem;
+    line-height: 1.25;
+}
+
+.note b {
+    font-weight: 400;
+    color: var(--gold);
+}
+
+/* Листок с рамкой - так лежат примечания досье: отдельной запиской
+   под заголовком, с золотым краем слева */
+.note--sheet {
+    padding: 8px 16px 6px 30px;
+    background-color: var(--bg-elevated);
+    border-left: 3px solid var(--gold);
+    border-radius: 0 8px 8px 0;
+}
+
+
+/* ---------- Блок paper: лист с текстом ---------- */
+/* "Бумага" игрового мира: отчёт, письмо, свиток. Текст набран
+   шрифтом с засечками и лежит на подложке с двойной рамкой.
+   Пользуются "Хроника" (хроника вылазки), позже - "Лор" */
+.paper {
+    margin: 10px 0;
+    padding: 12px 18px;
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 3px var(--bg-elevated), inset 0 0 0 4px var(--border);
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.05rem;
+    line-height: 1.7;
+}
+
+.paper > :first-child {
+    margin-top: 0;
+}
+
+.paper > :last-child {
+    margin-bottom: 0;
 }
 
 
