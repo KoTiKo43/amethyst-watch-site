@@ -23,7 +23,6 @@
     padding: 10px 14px;
     border: 1px solid var(--border);
     border-radius: 8px;
-    background-color: var(--bg-card);
     color: var(--text);
     font-size: 0.95em;
 }
@@ -45,7 +44,6 @@
     padding: 24px 20px 20px;
     border: 1px solid var(--border);
     border-radius: 12px;
-    background-color: var(--bg-card);
 }
 
 .workshop-form__legend {
@@ -381,7 +379,9 @@
     color: var(--gold);
 }
 
-/* Текст команды моноширинным, без переносов - как вставится в Discord */
+/* Текст команды моноширинным, без переносов - как вставится в Discord.
+   Матовое поле: сплошной заливки нет (у поля ввода её задаёт браузер -
+   снимаем), фон за ним размыт */
 .workshop-result__text {
     display: block;
     width: 100%;
@@ -389,7 +389,7 @@
     padding: 14px;
     border: 1px solid var(--border);
     border-radius: 12px;
-    background-color: var(--bg-card);
+    background-color: transparent;
     color: var(--text);
     font-family: 'Consolas', 'Courier New', monospace;
     font-size: 0.875rem;
@@ -463,7 +463,11 @@
     padding: 12px 16px;
     border: 1px solid var(--border);
     border-radius: 12px;
-    background-color: var(--bg-card);
+    /* Липкая полоса: под неё заезжает текст страницы, поэтому держит
+       плотную полупрозрачную заливку поверх размытия */
+    background-color: color-mix(in srgb, var(--bg-card) 88%, transparent);
+    -webkit-backdrop-filter: blur(var(--card-blur));
+    backdrop-filter: blur(var(--card-blur));
     box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.25);
 }
 

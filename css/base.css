@@ -55,8 +55,32 @@ img {
     --glow-soft: color-mix(in srgb, var(--glow) 50%, transparent);
     --shadow-card: color-mix(in srgb, var(--amethyst) 35%, transparent);
     --shadow-strong: color-mix(in srgb, var(--amethyst) 50%, transparent);
+    /* Сила размытия фона за матовыми карточками (общее правило
+       "Матовые карточки" ниже в этом файле) */
+    --card-blur: 50px;
 }
 
+
+/* ---------- Матовые карточки ---------- */
+/* Карточки и панели всех страниц: сплошной заливки у них нет, фон
+   за ними размыт - сквозь них виден туман. Новый матовый блок достаточно
+   дописать в этот список, в его собственном файле ничего не нужно.
+   Липкая полоса Мастерской (workshop-bar) в список не входит: под неё
+   заезжает текст, ей нужна плотная заливка - правило в workshop.css */
+.card,
+.statistics,
+.camp-params,
+.projects-overview__fold,
+.chronicle-rules,
+.chronicle-log__table,
+.mission-card,
+.workshop__load,
+.workshop-form__group,
+.workshop-result__text,
+.application-form__group {
+    -webkit-backdrop-filter: blur(var(--card-blur));
+    backdrop-filter: blur(var(--card-blur));
+}
 
 /* ---------- Фон сайта: два слоя тумана ---------- */
 /* Оба слоя лежат за текстом и на клики не реагируют. Каждый -

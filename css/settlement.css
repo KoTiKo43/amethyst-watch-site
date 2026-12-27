@@ -313,6 +313,10 @@ details.card.building-card[open] .card__dossier {
 .buildings-grid.is-flipping details.card.building-card {
     position: relative;
     align-self: start;
+    /* Высоту карточки на полёте держит мостик height (js/settlement.js).
+       Без этого ряд внутренней сетки растягивался под неё, и трек досье
+       0fr -> 1fr терял плавность: досье раскрывалось скачком */
+    align-content: start;
 }
 
 /* Летящая карточка поверх остальных: её досье наезжает на
@@ -553,7 +557,6 @@ details.card.building-card[open] .card__caption {
 .projects-overview__fold {
     border: 1px solid var(--border);
     border-radius: 8px;
-    background-color: var(--bg-card);
     padding: 12px 16px;
 }
 

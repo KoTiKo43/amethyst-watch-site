@@ -20,7 +20,6 @@
     margin-bottom: 24px;
     border: 1px solid var(--border);
     border-radius: 12px;
-    background-color: var(--bg-card);
     animation: fade-up 0.5s ease-out both;
 }
 
@@ -110,7 +109,6 @@
     border-spacing: 0;
     border: 1px solid var(--border);
     border-radius: 12px;
-    background-color: var(--bg-card);
 }
 
 .chronicle-log__table caption {
@@ -185,7 +183,6 @@
     padding: 20px;
     border: 1px solid var(--border);
     border-radius: 12px;
-    background-color: var(--bg-card);
     animation: fade-up 0.5s ease-out both;
 }
 

@@ -3,7 +3,7 @@
    Подключается третьим (там, где нужен: "Поселение", "Дозорные"
    и "Хроника").
 
-   Блок card - "карточка-досье": общая коробка с фоном, рамкой
+   Блок card - "карточка-досье": общая коробка с рамкой
    и реакцией на наведение. Конкретные виды карточек достраивают
    свои файлы: settlement.css (постройки и журналы) и
    characters.css (дозорные).
@@ -22,10 +22,10 @@
 
 /* ---------- Блок card: общая коробка ---------- */
 .card {
-    background: var(--bg-card);
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 20px;
+    background-color: rgba(0, 0, 0, 20%);
     transition: transform 0.25s, box-shadow 0.25s, border-color 0.25s;
     margin-bottom: 10px;
 }
