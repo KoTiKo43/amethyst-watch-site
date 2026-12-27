@@ -28,14 +28,14 @@
 
 .statistics__num {
     display: block;
-    font-size: 44px;
+    font-size: 2.75rem;
     line-height: 1.1;
     color: var(--gold);
 }
 
 .statistics__label {
     display: block;
-    font-size: 13px;
+    font-size: 0.8125rem;
     color: var(--text-muted);
 }
 
@@ -44,5 +44,13 @@
 @media (max-width: 720px) {
     .statistics__item {
         justify-content: center;
+    }
+}
+
+/* Телефон: четыре цифры в ряд тесны (особенно при крупном тексте) -
+   ложатся в два ряда */
+@media (max-width: 560px) {
+    .statistics__grid {
+        grid-template-columns: repeat(2, 1fr);
     }
 }

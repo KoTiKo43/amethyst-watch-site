@@ -106,9 +106,12 @@
    СЕТКА ПОСТРОЕК
    ================================================================ */
 
+/* Колонка не уже 300px, но не шире самой сетки: на очень узком
+   экране (около 320px) карточка занимает всю ширину, а не вылезает
+   за край */
 .buildings-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
     gap: 12px;
 }
 
@@ -391,10 +394,11 @@ details.card.building-card[open].is-closing {
 }
 
 /* Примечания к досье: свободный текст из комментариев
-   к топику постройки; числа со знаком - золотым */
+   к топику постройки; числа со знаком - золотым. Рукописный шрифт
+   и рамка листка - блок note--sheet (components.css), здесь только
+   отступ сверху */
 .card__notes {
     margin: 8px 0 0;
-    padding-left: 20px;
 }
 
 .card__notes li {

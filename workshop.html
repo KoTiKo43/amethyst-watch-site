@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="css/base.css" />
     <link rel="stylesheet" href="css/layout.css" />
     <link rel="stylesheet" href="css/workshop.css" />
+    <script src="js/reader.js"></script>
     <script src="js/card-command.js" defer></script>
     <script src="js/workshop.js" defer></script>
 </head>
@@ -17,6 +18,12 @@
 <body>
     <header class="site-header">
         <a href="index.html" class="logo">Аметистовый дозор</a>
+        <div class="text-size" role="group" aria-label="Размер текста">
+            <button type="button" class="text-size__btn text-size__btn--s" data-size="14" aria-label="Мелкий текст" aria-pressed="false" title="Мелкий текст">А</button>
+            <button type="button" class="text-size__btn text-size__btn--m" data-size="16" aria-label="Обычный текст" aria-pressed="true" title="Обычный текст">А</button>
+            <button type="button" class="text-size__btn text-size__btn--l" data-size="18" aria-label="Крупный текст" aria-pressed="false" title="Крупный текст">А</button>
+            <button type="button" class="text-size__btn text-size__btn--xl" data-size="20" aria-label="Очень крупный текст" aria-pressed="false" title="Очень крупный текст">А</button>
+        </div>
     </header>
     <nav class="main-nav">
         <a href="index.html">Главная</a>
@@ -41,12 +48,19 @@
         <form class="workshop-form" id="workshop-form" novalidate>
             <fieldset class="workshop-form__group">
                 <legend class="workshop-form__legend">Какая постройка</legend>
-                <div class="workshop-form__field">
-                    <label class="workshop-form__label" for="building-pick">Начать с</label>
-                    <select class="workshop-form__select" id="building-pick">
-                        <option value="">Новая постройка</option>
-                    </select>
+                <div class="workshop-form__row">
+                    <div class="workshop-form__field workshop-form__field--grow">
+                        <label class="workshop-form__label" for="building-pick">Начать с</label>
+                        <select class="workshop-form__select" id="building-pick">
+                            <option value="">Новая постройка</option>
+                        </select>
+                    </div>
+                    <button type="button" class="workshop-form__reset" id="form-reset">Очистить форму</button>
                 </div>
+                <!-- Появляется, когда форма заполнена из черновика (js/workshop.js) -->
+                <p class="workshop-form__hint" id="draft-note" hidden>
+                    Форма заполнена из черновика, который браузер запомнил в прошлый раз.
+                </p>
                 <div class="workshop-form__row">
                     <div class="workshop-form__field workshop-form__field--grow">
                         <label class="workshop-form__label" for="f-name">Название</label>

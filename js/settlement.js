@@ -693,6 +693,14 @@ function buildingTags(b) {
     return html;
 }
 
+/* Пункт строки фактов - "подпись: значение". Подпись чуть ярче
+   значения: по ней глаз находит нужный факт, особенно когда значение
+   длинное ("доп. условия") */
+function metaItem(label, valueHtml) {
+    return '<span class="meta-line__item"><span class="meta-line__label">' + label +
+        "</span> " + valueHtml + "</span>";
+}
+
 /* Блок стоимости. Отсутствующие валюты не печатаем: у улучшений и
    "Открывает"-элементов бывают только материалы, только золото
    или только заслуги. Заголовок можно задать свой ("Стоимость
@@ -706,19 +714,19 @@ function costBlock(cost, heading) {
     const items = [];
 
     if (cost.materials !== undefined) {
-        items.push('<span class="meta-line__item">материалы: ' + esc(cost.materials) + "</span>");
+        items.push(metaItem("материалы:", esc(cost.materials)));
     }
     if (cost.gold !== undefined) {
-        items.push('<span class="meta-line__item">золото: ' + esc(cost.gold) + "</span>");
+        items.push(metaItem("золото:", esc(cost.gold)));
     }
     if (cost.merit !== undefined) {
-        items.push('<span class="meta-line__item">заслуги: ' + esc(cost.merit) + "</span>");
+        items.push(metaItem("заслуги:", esc(cost.merit)));
     }
 
-    /* Доп-условия цены, которых нет в числах: репутация, редкие
+    /* Доп. условия цены, которых нет в числах: репутация, редкие
        компоненты. Пишутся строкой или массивом строк */
     for (const line of asList(cost.extra)) {
-        items.push('<span class="meta-line__item">доп-условия: ' + esc(line) + "</span>");
+        items.push(metaItem("доп. условия:", esc(line)));
     }
 
     if (items.length === 0) {
@@ -746,24 +754,23 @@ function requirementsBlock(req) {
     const items = [];
 
     if (req.staff !== undefined) {
-        items.push('<span class="meta-line__item">персонал: ' + esc(req.staff) + "</span>");
+        items.push(metaItem("персонал:", esc(req.staff)));
     }
     if (req.buildings) {
-        items.push('<span class="meta-line__item">построено: ' + esc(req.buildings.join(", ")) + "</span>");
+        items.push(metaItem("построено:", esc(req.buildings.join(", "))));
     }
     if (req.contracts) {
-        items.push('<span class="meta-line__item">договор: ' + esc(req.contracts.join(", ")) + "</span>");
+        items.push(metaItem("договор:", esc(req.contracts.join(", "))));
     }
     for (const p of req.params || []) {
-        items.push('<span class="meta-line__item">параметр: ' + esc(p.name) +
-            " ≥ " + esc(p.min) + "</span>");
+        items.push(metaItem("параметр:", esc(p.name) + " ≥ " + esc(p.min)));
     }
 
-    /* Прочие условия эксплуатации - строка "Доп-Условия" из
-       топика Discord: присутствие персонажа, отсутствие дефицита.
+    /* Прочие условия эксплуатации ("Доп. условия" из топика Discord):
+       присутствие персонажа, отсутствие дефицита.
        other и extra - синонимы, принимаем оба */
     for (const text of [...(req.other || []), ...asList(req.extra)]) {
-        items.push('<span class="meta-line__item">доп-условия: ' + esc(text) + "</span>");
+        items.push(metaItem("доп. условия:", esc(text)));
     }
 
     if (items.length === 0) {
@@ -869,9 +876,11 @@ function renderUpgrade(up) {
         "<li>Параметр: " + esc(p.name) + " <b>" + bonusText(p.bonus) + "</b></li>"
     );
 
-    /* Заметки - свободный текст; числа со знаком (+2) выделяем золотым */
+    /* Заметки - свободный текст; числа со знаком (+2) выделяем золотым.
+       Записки идут рукописной строкой (блок note), чтобы отличаться
+       от строк-правил выше */
     for (const note of up.notes || []) {
-        items.push("<li>" + boldSigned(note) + "</li>");
+        items.push('<li class="note">' + boldSigned(note) + "</li>");
     }
 
     return `
@@ -890,6 +899,7 @@ function renderUpgrade(up) {
 
 /* Примечания постройки - свободный текст: дополнения к инфе,
    которые ГМ оставлял в комментариях к посту или прямо в статье.
+   Лежат листком-запиской (рукописный шрифт, блок note--sheet).
    Числа со знаком подсвечиваются золотом, как в заметках
    улучшений */
 function notesBlock(notes) {
@@ -901,7 +911,7 @@ function notesBlock(notes) {
 
     return `
         <h4>Примечания</h4>
-        <ul class="card__notes">
+        <ul class="card__notes note note--sheet">
           ${list.map((note) => "<li>" + boldSigned(note) + "</li>").join("\n          ")}
         </ul>`;
 }
@@ -925,11 +935,13 @@ function renderUnlock(u) {
         "<li>" + boldSigned(note) + "</li>"
     );
 
+    /* Заметки внутри - записки (блок note): панель "Открывает" уже
+       своя рамка, хватает рукописной строки */
     return `
         <details class="unlock">
           <summary><span class="unlock__kind">${esc(u.label)}:</span> ${esc(u.name)}</summary>
           ${costBlock(u.cost, "")}
-          <ul>
+          <ul class="note">
             ${items.join("\n            ")}
           </ul>
         </details>`;

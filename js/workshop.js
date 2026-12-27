@@ -193,8 +193,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     /* Блок-fieldset: легенда, инструменты (галочка "удалить" - только у
-     * существующего в данных - и кнопка "убрать из формы") и тело */
-    function blockShell(legendText, existing) {
+     * существующего в данных - и кнопка "убрать из формы") и тело.
+     * removed - галочка уже стоит (так бывает в восстановленном черновике) */
+    function blockShell(legendText, existing, removed) {
         const root = make("fieldset", "workshop-block");
         root.dataset.item = "";
         root.append(make("legend", "workshop-block__legend", legendText));
@@ -206,6 +207,7 @@ document.addEventListener("DOMContentLoaded", () => {
             removeBox = make("input", "workshop-form__checkbox");
             removeBox.type = "checkbox";
             removeBox.dataset.remove = "";
+            removeBox.checked = !!removed;
             label.append(removeBox, document.createTextNode("Удалить у постройки"));
             tools.append(label);
         }
@@ -221,10 +223,25 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const isRemoved = (shell) => !!(shell.removeBox && shell.removeBox.checked);
 
+    /* Галочка "удалить у постройки": тело блока приглушается и
+     * выключается. Нужно и на клик по галочке, и когда блок создаётся
+     * уже с поставленной галочкой (восстановленный черновик) */
+    function applyRemoveState(root) {
+        const box = root.querySelector("[data-remove]");
+        if (!box) {
+            return;
+        }
+        const body = root.querySelector(".workshop-block__body");
+        body.classList.toggle("is-off", box.checked);
+        for (const controlBox of body.querySelectorAll("input, textarea, select, button")) {
+            controlBox.disabled = box.checked;
+        }
+    }
+
     /* Таблица эффектов: заголовок (активные, пассивные или свой),
      * колонки и строки через "|" */
     function effectItem(value) {
-        const shell = blockShell("Таблица эффектов", value.existing);
+        const shell = blockShell("Таблица эффектов", value.existing, value.remove);
         const kind = selectInput([
             ["active", "Активные эффекты"],
             ["passive", "Пассивные эффекты"],
@@ -242,6 +259,7 @@ document.addEventListener("DOMContentLoaded", () => {
             field("Колонки — через |", columns),
             field("Строки — по одной на строку таблицы, ячейки через |", rows),
         );
+        applyRemoveState(shell.root);
         const read = () => ({
             caption: kind.value === "active" ? "Активные эффекты"
                 : kind.value === "passive" ? "Пассивные эффекты" : custom.value,
@@ -254,7 +272,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     /* Элемент "Открывает": тип, название, цена, заметки */
     function unlockItem(value) {
-        const shell = blockShell("Открывает", value.existing);
+        const shell = blockShell("Открывает", value.existing, value.remove);
         const label = textInput("unlock-types-list", "Например, Вариант обучения");
         const name = textInput("", "Например, Тренировка Первой Помощи");
         const cost = costInputs(value.cost);
@@ -267,6 +285,7 @@ document.addEventListener("DOMContentLoaded", () => {
             costRow(cost),
             field("Заметки", notes),
         );
+        applyRemoveState(shell.root);
         const read = () => ({
             label: label.value,
             name: name.value,
@@ -280,7 +299,7 @@ document.addEventListener("DOMContentLoaded", () => {
     /* Улучшение (уровень постройки): поля как у постройки, только
      * без "Открывает" и картинок */
     function upgradeItem(value) {
-        const shell = blockShell("Улучшение", value.existing);
+        const shell = blockShell("Улучшение", value.existing, value.remove);
         const name = textInput("", "Например, Второй уровень");
         const status = selectInput([["project", "Проект"], ["built", "Построено"]]);
         const description = area(2, "Что даёт уровень и как выглядит");
@@ -325,6 +344,7 @@ document.addEventListener("DOMContentLoaded", () => {
             field("Заметки", notes),
             replace.label,
         );
+        applyRemoveState(shell.root);
         const read = () => ({
             name: name.value,
             status: status.value,
@@ -483,6 +503,10 @@ document.addEventListener("DOMContentLoaded", () => {
         pictureOrder.textContent = order.length
             ? "Порядок вложений: " + order.map((what, i) => (i + 1) + " — " + what).join(", ") + "."
             : "Картинки не отмечены — вложения не нужны.";
+
+        if (draftReady) {
+            saveDraft();
+        }
     }
 
     /* Кнопки "добавить" и "убрать" - одна подписка на всю форму */
@@ -507,19 +531,173 @@ document.addEventListener("DOMContentLoaded", () => {
     form.addEventListener("change", (event) => {
         const box = event.target.closest("[data-remove]");
         if (box) {
-            const body = box.closest(".workshop-block").querySelector(".workshop-block__body");
-            body.classList.toggle("is-off", box.checked);
-            for (const controlBox of body.querySelectorAll("input, textarea, select, button")) {
-                controlBox.disabled = box.checked;
-            }
+            applyRemoveState(box.closest(".workshop-block"));
         }
         update();
+    });
+
+    /* Заметка о восстановленном черновике живёт до первого изменения */
+    form.addEventListener("input", () => {
+        draftNote.hidden = true;
     });
 
     /* Существующая постройка: форма заполняется её карточкой */
     pick.addEventListener("change", () => {
         current = buildings.find((b) => b.name === pick.value) || null;
         renderCard(cc.cardFromBuilding(current || {}));
+    });
+
+    /* ================================================================
+       Черновик
+       ================================================================ */
+
+    /* Браузер помнит форму: случайная перезагрузка или уход со страницы
+     * не стирают набранное. При каждом изменении формы снимок кладётся
+     * в localStorage, при следующем визите форма заполняется им.
+     * Хранилище недоступно (страница открыта с диска, приватный режим)
+     * - ничего не запоминаем, форма работает как раньше */
+
+    const DRAFT_KEY = "amethyst-watch:workshop-draft";
+    const DRAFT_VERSION = 1; // номер формы снимка: изменились поля - старые не читаем
+
+    const draftNote = byId("draft-note");
+
+    let draftReady = false; // черновик восстановлен (или его не было)
+    let blankSnapshot = ""; // снимок пустой формы: её не сохраняем
+
+    /* Контейнеры блоков, у которых бывает галочка "удалить у постройки" */
+    const listContainers = {
+        effects: byId("list-effects"),
+        unlocks: byId("list-unlocks"),
+        upgrades: byId("list-upgrades"),
+    };
+
+    function storageGet(key) {
+        try {
+            return window.localStorage.getItem(key);
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function storageSet(key, value) {
+        try {
+            window.localStorage.setItem(key, value);
+        } catch (error) {
+            // Хранилище недоступно - черновик не запомнится, это не ошибка
+        }
+    }
+
+    function storageRemove(key) {
+        try {
+            window.localStorage.removeItem(key);
+        } catch (error) {
+            // То же: стирать нечего
+        }
+    }
+
+    /* Какие блоки списка "существующие" (с галочкой "удалить") - по
+     * порядку в списке. В read() этого нет, а черновику нужно: у
+     * восстановленного блока галочка должна остаться на месте */
+    function existingFlags() {
+        const flags = {};
+        for (const key of Object.keys(listContainers)) {
+            flags[key] = [...listContainers[key].children]
+                .map((item) => !!item.querySelector("[data-remove]"));
+        }
+        return flags;
+    }
+
+    function saveDraft() {
+        const card = readCard();
+
+        /* Пустая "новая постройка" черновиком не считается */
+        if (!pick.value && JSON.stringify(card) === blankSnapshot) {
+            storageRemove(DRAFT_KEY);
+            return;
+        }
+
+        storageSet(DRAFT_KEY, JSON.stringify({
+            version: DRAFT_VERSION,
+            pick: pick.value,
+            card: card,
+            existing: existingFlags(),
+        }));
+    }
+
+    function loadDraft() {
+        const raw = storageGet(DRAFT_KEY);
+        if (!raw) {
+            return null;
+        }
+
+        try {
+            const draft = JSON.parse(raw);
+            const usable = draft && draft.version === DRAFT_VERSION &&
+                draft.card && typeof draft.card === "object";
+            return usable ? draft : null;
+        } catch (error) {
+            return null; // битый снимок - считаем, что черновика нет
+        }
+    }
+
+    /* Заполняет форму черновиком. Блоки помечаются "существующими",
+     * только если постройка из черновика всё ещё есть в данных:
+     * постройку удалили или переименовали - её блоки нечего удалять */
+    function restoreDraft() {
+        const draft = loadDraft();
+        if (!draft) {
+            return;
+        }
+
+        const known = buildings.some((b) => b.name === draft.pick);
+        const card = Object.assign({}, draft.card);
+
+        for (const key of Object.keys(listContainers)) {
+            const flags = known && draft.existing && Array.isArray(draft.existing[key])
+                ? draft.existing[key]
+                : [];
+            card[key] = (Array.isArray(card[key]) ? card[key] : []).map((item, index) => {
+                const copy = Object.assign({}, item);
+                if (flags[index]) {
+                    copy.existing = true;
+                } else {
+                    delete copy.existing;
+                    delete copy.remove;
+                }
+                return copy;
+            });
+        }
+
+        current = known ? buildings.find((b) => b.name === draft.pick) : null;
+        pick.value = known ? draft.pick : "";
+
+        try {
+            renderCard(card);
+        } catch (error) {
+            /* Снимок не подошёл к форме - начинаем с чистой, снимок
+             * больше не храним */
+            current = null;
+            pick.value = "";
+            renderCard(cc.cardFromBuilding({}));
+            storageRemove(DRAFT_KEY);
+            return;
+        }
+
+        draftNote.hidden = false;
+    }
+
+    /* "Очистить форму": новая постройка с нуля, черновик стирается.
+     * Спрашиваем: набранное назад не вернётся */
+    byId("form-reset").addEventListener("click", () => {
+        if (!window.confirm("Очистить форму? Набранное исчезнет вместе с черновиком.")) {
+            return;
+        }
+        current = null;
+        pick.value = "";
+        draftNote.hidden = true;
+        renderCard(cc.cardFromBuilding({})); // update() внутри сотрёт черновик: форма пуста
+        byId("f-name").focus();
     });
 
     /* ================================================================
@@ -597,6 +775,15 @@ document.addEventListener("DOMContentLoaded", () => {
         .catch(() => {
             loadLine.textContent = "Список построек не загрузился (страница открыта не через сайт). " +
                 "Можно заполнить только новую постройку.";
+        })
+        .finally(() => {
+            /* Черновик восстанавливаем, когда список построек уже известен
+             * (или известно, что его нет): от него зависит, у каких блоков
+             * есть галочка "удалить у постройки". До этого момента форму
+             * не сохраняем - пустая форма не должна затереть черновик */
+            restoreDraft();
+            draftReady = true;
+            update();
         });
 
     fetch(PARAMS_URL)
@@ -611,4 +798,5 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
     renderCard(cc.cardFromBuilding({}));
+    blankSnapshot = JSON.stringify(readCard());
 });

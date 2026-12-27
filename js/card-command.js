@@ -160,7 +160,7 @@
         const contracts = oneLine(obj.requires && obj.requires.contracts);
         if (contracts) lines.push("договор: " + contracts);
         const other = listLines(obj.other);
-        if (other.length) lines.push("доп-условия: " + other.map(escapeSemi).join("; "));
+        if (other.length) lines.push("доп. условия: " + other.map(escapeSemi).join("; "));
         const params = filledParamRows(obj.params);
         if (params.length) {
             lines.push("параметры: " + params

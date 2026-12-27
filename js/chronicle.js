@@ -102,7 +102,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
         /* Хроника в нестрогом стиле
            Строки, начинающиеся с "## ", становятся подзаголовками,
-           всё остальное пишется абзацами. Свёрнута в details */
+           всё остальное пишется абзацами. Свёрнута в details, а внутри
+           лежит листом - блок paper (рамка "бумага игрового мира") */
         if (Array.isArray(report.chronicle) && report.chronicle.length > 0) {
             const chronicle = document.createElement("details");
             chronicle.className = "mission-card__chronicle";
@@ -111,17 +112,21 @@ document.addEventListener("DOMContentLoaded", () => {
             summaryLine.textContent = "Хроника вылазки";
             chronicle.append(summaryLine);
 
+            const sheet = document.createElement("div");
+            sheet.className = "paper";
+
             for (const line of report.chronicle) {
                 if (line.startsWith("## ")) {
                     const heading = document.createElement("h5");
                     heading.textContent = line.slice(3);
-                    chronicle.append(heading);
+                    sheet.append(heading);
                 } else {
                     const paragraph = document.createElement("p");
                     paragraph.textContent = line;
-                    chronicle.append(paragraph);
+                    sheet.append(paragraph);
                 }
             }
+            chronicle.append(sheet);
             card.append(chronicle);
         }
 

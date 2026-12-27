@@ -304,7 +304,7 @@
 .mission-card__chronicle h5 {
     margin: 14px 0 6px;
     color: var(--amethyst-glow);
-    font-size: 15px;
+    font-size: 0.9375rem;
 }
 
 .mission-card__chronicle p {

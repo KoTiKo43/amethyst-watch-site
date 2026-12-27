@@ -58,10 +58,154 @@ img {
 }
 
 
+/* ---------- Фон сайта: два слоя тумана ---------- */
+/* Оба слоя лежат за текстом и на клики не реагируют. Каждый -
+   однотонная картинка "светлым по тёмному": чем непрозрачнее место
+   рисунка, тем сильнее видна краска.
+
+     дальний (body::after)  - тёмные облака: крупные, медленные,
+                              дают глубину;
+     ближний (body::before) - светлые клубы: заметно быстрее.
+
+   Оба бродят по замкнутой кривой "восьмёркой": движение нигде не
+   останавливается и не поворачивает назад, как у "туда-сюда".
+   Периоды разные, так что общая картинка подолгу не повторяется.
+
+   Настройки (здесь же, переменными):
+     --bg-art-*         - ближний слой: рисунок, размер плитки
+                          (рисунки бесшовные), сила (0 - выключен),
+                          краска, размах блуждания;
+     --bg-far-*         - то же для дальнего слоя. Его рисунок
+                          сделан из img/fog_background2.webp: оригинал
+                          - почти ровная пелена, в копии
+                          fog_background2_contrast.webp контраст
+                          вытянут, чтобы были видны плотные облака;
+     --bg-art-mode      - alpha: видна непрозрачность (рисунок лежит
+                          в прозрачности); luminance: видна яркость
+                          (рисунок оттенками серого по чёрному).
+                          Общий для обоих слоёв. */
+:root {
+    --bg-art: url("../img/fog_background.webp");
+    --bg-far: url("../img/fog_background2_contrast.webp");
+    --bg-art-mode: alpha;
+    --bg-art-size: 1600px;
+    --bg-far-size: 2200px;
+    --bg-art-opacity: 1;
+    --bg-far-opacity: 0.6;
+    --bg-art-drift-x: 13vw;
+    --bg-art-drift-y: 5vh;
+    --bg-far-drift-x: 5vw;
+    --bg-far-drift-y: 3vh;
+    --bg-art-paint: linear-gradient(160deg,
+        rgb(201, 168, 240),
+        rgb(157, 107, 206) 45%,
+        rgb(120, 80, 190));
+    --bg-far-paint: rgb(9, 5, 26);
+}
+
+/* Слои больше экрана: запас 20% ширины по бокам и 14% высоты сверху
+   и снизу - больше размаха блуждания, края не оголяются */
+body::before,
+body::after {
+    content: "";
+    position: fixed;
+    top: -14%;
+    right: -20%;
+    bottom: -14%;
+    left: -20%;
+    pointer-events: none;
+    -webkit-mask-repeat: repeat;
+    mask-repeat: repeat;
+    -webkit-mask-source-type: var(--bg-art-mode);
+    mask-mode: var(--bg-art-mode);
+}
+
+/* Ближний слой: светлые клубы, круг за 60 секунд */
+body::before {
+    --drift-x: var(--bg-art-drift-x);
+    --drift-y: var(--bg-art-drift-y);
+    z-index: -1;
+    background: var(--bg-art-paint);
+    opacity: var(--bg-art-opacity);
+    -webkit-mask-image: var(--bg-art);
+    mask-image: var(--bg-art);
+    -webkit-mask-size: var(--bg-art-size);
+    mask-size: var(--bg-art-size);
+    animation: fog-wander 60s linear infinite;
+}
+
+/* Дальний слой: тёмные облака, круг за 45 секунд */
+body::after {
+    --drift-x: var(--bg-far-drift-x);
+    --drift-y: var(--bg-far-drift-y);
+    z-index: -2;
+    background: var(--bg-far-paint);
+    opacity: var(--bg-far-opacity);
+    -webkit-mask-image: var(--bg-far);
+    mask-image: var(--bg-far);
+    -webkit-mask-size: var(--bg-far-size);
+    mask-size: var(--bg-far-size);
+    animation: fog-wander 45s linear infinite;
+}
+
+/* Блуждание слоя: "восьмёрка" шириной 2 * --drift-x и высотой
+   2 * --drift-y. Двенадцать точек через равные отрезки времени,
+   между ними слой идёт по прямой */
+@keyframes fog-wander {
+    0%,
+    50%,
+    100% {
+        transform: translate3d(0, 0, 0);
+    }
+
+    8.33% {
+        transform: translate3d(calc(var(--drift-x) * 0.5), calc(var(--drift-y) * 0.87), 0);
+    }
+
+    16.67% {
+        transform: translate3d(calc(var(--drift-x) * 0.87), calc(var(--drift-y) * 0.87), 0);
+    }
+
+    25% {
+        transform: translate3d(var(--drift-x), 0, 0);
+    }
+
+    33.33% {
+        transform: translate3d(calc(var(--drift-x) * 0.87), calc(var(--drift-y) * -0.87), 0);
+    }
+
+    41.67% {
+        transform: translate3d(calc(var(--drift-x) * 0.5), calc(var(--drift-y) * -0.87), 0);
+    }
+
+    58.33% {
+        transform: translate3d(calc(var(--drift-x) * -0.5), calc(var(--drift-y) * 0.87), 0);
+    }
+
+    66.67% {
+        transform: translate3d(calc(var(--drift-x) * -0.87), calc(var(--drift-y) * 0.87), 0);
+    }
+
+    75% {
+        transform: translate3d(calc(var(--drift-x) * -1), 0, 0);
+    }
+
+    83.33% {
+        transform: translate3d(calc(var(--drift-x) * -0.87), calc(var(--drift-y) * -0.87), 0);
+    }
+
+    91.67% {
+        transform: translate3d(calc(var(--drift-x) * -0.5), calc(var(--drift-y) * -0.87), 0);
+    }
+}
+
+
 /* ---------- Тело страницы и типографика ---------- */
+/* Размеры текста - в rem: они меняются вместе с корнем <html>,
+   а корень настраивает переключатель в шапке (js/reader.js) */
 body {
     font-family: 'Segoe UI', system-ui, Arial, sans-serif;
-    font-size: 16px;
+    font-size: 1rem;
     line-height: 1.6;
     color: var(--text);
     background-color: var(--bg-dark);
@@ -76,25 +220,28 @@ h4 {
     font-weight: bold;
 }
 
+/* Заголовок страницы не шире длинного слова в нём: на узком экране
+   чуть уменьшается (9.5vw - как сейчас при обычном размере текста),
+   чтобы слово влезло в колонку даже при самом крупном тексте */
 h1 {
-    font-size: 34px;
+    font-size: min(2.125rem, 9.5vw);
     margin-bottom: 16px;
     color: var(--amethyst-glow);
 }
 
 h2 {
-    font-size: 26px;
+    font-size: 1.625rem;
     margin-bottom: 16px;
     color: var(--text);
 }
 
 h3 {
-    font-size: 20px;
+    font-size: 1.25rem;
     color: var(--text);
 }
 
 h4 {
-    font-size: 16px;
+    font-size: 1rem;
     color: var(--text);
 }
 
@@ -159,7 +306,7 @@ img.blurred-border-amethyst {
 
 /* ---------- Мелкие подписи и мета-информация ---------- */
 .meta-info {
-    font-size: 13px;
+    font-size: 0.8125rem;
     color: var(--text-muted);
 }
 
@@ -233,5 +380,15 @@ img.blurred-border-amethyst {
         width: 100%;
         max-width: 300px;
         margin: 0 auto 16px;
+    }
+}
+
+/* Блуждание тумана останавливается, если система просит меньше
+   движения; сам туман остаётся */
+@media (prefers-reduced-motion: reduce) {
+
+    body::before,
+    body::after {
+        animation: none;
     }
 }
