@@ -28,11 +28,14 @@
  *                 referenceCaption, gallery, galleryTitle },
  *     effects: [{ caption, columns, rows, remove }],
  *     unlocks: [{ label, name, cost, notes, remove }],
- *     upgrades: [{ name, status, description, cost, staff,
- *                  params, notes, replace, remove }],
+ *     upgrades: [{ name, status, description, cost, staff, other,
+ *                  requires: { buildings, contracts, params },
+ *                  params, notes, replace, effects, remove }],
  *   }
  * В effects и unlocks колонки, строки и заметки - текст: ячейки через
- * "|", по одной строке таблицы или заметке на строку. */
+ * "|", по одной строке таблицы или заметке на строку. effects улучшения -
+ * те же таблицы, но принадлежат уровню: в команде они идут внутри блока
+ * "улучшение: Название", в посте - в сообщении для ветки. */
 
 (function (root) {
     /* Слова-подкоманды старых команд бота. Название, которое начинается
@@ -95,11 +98,13 @@
 
     /* Блок формы, в котором ничего не написано */
     const isBlankUnlock = (u) => isBlank(u.label) && isBlank(u.name) && isBlank(u.notes) && blankCost(u.cost);
+    const liveTables = (effects) => (Array.isArray(effects) ? effects : [])
+        .filter((table) => table && !isBlankTable(table));
     const isBlankUpgrade = (up) => isBlank(up.name) && isBlank(up.description) && blankCost(up.cost) &&
-        isBlank(up.staff) && filledParamRows(up.params).length === 0 &&
+        isBlank(up.staff) && isBlank(up.other) && filledParamRows(up.params).length === 0 &&
         filledParamRows(up.requires && up.requires.params).length === 0 &&
         isBlank(up.requires && up.requires.buildings) && isBlank(up.requires && up.requires.contracts) &&
-        isBlank(up.notes) && !up.replace;
+        isBlank(up.notes) && liveTables(up.effects).length === 0 && !up.replace;
 
     /* Таблица формы, в которой ничего не написано */
     const isBlankTable = (table) => !table.remove &&
@@ -214,6 +219,39 @@
         }
         checkParams(card.requires && card.requires.params, "Требования", "порог");
 
+        /* Проверка таблиц эффектов - одна для постройки и для улучшений.
+         * Дубль заголовка - ошибка только внутри одного хозяина */
+        const validateTables = (effects, titleOf, captions) => {
+            (effects || []).forEach((table, i) => {
+                const caption = String(table.caption || "").trim();
+                const title = titleOf(i) + (caption ? " («" + caption + "»)" : "");
+                if (table.remove) return;
+                if (!caption && isBlank(table.columns) && isBlank(table.rows)) return;
+                if (!caption) {
+                    add(title + ": нужен заголовок.");
+                    return;
+                }
+                if (captions.has(normRu(caption))) add("Две таблицы с заголовком «" + caption + "» — оставьте одну.");
+                captions.add(normRu(caption));
+                const columns = splitCells(table.columns);
+                if (columns.join("") === "") {
+                    add(title + ": перечислите колонки через |.");
+                    return;
+                }
+                if (columns.some((cell) => cell === "")) add(title + ": среди колонок есть пустая — проверьте |.");
+                const rows = listLines(table.rows);
+                if (rows.length === 0) add(title + ": нет строк с данными.");
+                rows.forEach((row, n) => {
+                    const cells = splitCells(row);
+                    if (cells.length !== columns.length) {
+                        add(title + ": в строке " + (n + 1) + " " + cells.length + " " +
+                            plural(cells.length, "ячейка", "ячейки", "ячеек") + " вместо " + columns.length +
+                            " — проверьте |.");
+                    }
+                });
+            });
+        };
+
         const builtUpgrades = (card.upgrades || []).filter((up) => !up.remove && up.status === "built");
         if (card.status !== "built" && builtUpgrades.length) {
             add("Улучшение нельзя построить раньше постройки: поставьте постройке статус «Построено» или улучшению «" +
@@ -221,35 +259,7 @@
         }
         checkParams(card.params, "Параметры", "бонус");
 
-        const captions = new Set();
-        (card.effects || []).forEach((table, i) => {
-            const caption = String(table.caption || "").trim();
-            const title = "Таблица эффектов №" + (i + 1) + (caption ? " («" + caption + "»)" : "");
-            if (table.remove) return;
-            if (!caption && isBlank(table.columns) && isBlank(table.rows)) return;
-            if (!caption) {
-                add(title + ": нужен заголовок.");
-                return;
-            }
-            if (captions.has(normRu(caption))) add("Две таблицы с заголовком «" + caption + "» — оставьте одну.");
-            captions.add(normRu(caption));
-            const columns = splitCells(table.columns);
-            if (columns.join("") === "") {
-                add(title + ": перечислите колонки через |.");
-                return;
-            }
-            if (columns.some((cell) => cell === "")) add(title + ": среди колонок есть пустая — проверьте |.");
-            const rows = listLines(table.rows);
-            if (rows.length === 0) add(title + ": нет строк с данными.");
-            rows.forEach((row, n) => {
-                const cells = splitCells(row);
-                if (cells.length !== columns.length) {
-                    add(title + ": в строке " + (n + 1) + " " + cells.length + " " +
-                        plural(cells.length, "ячейка", "ячейки", "ячеек") + " вместо " + columns.length +
-                        " — проверьте |.");
-                }
-            });
-        });
+        validateTables(card.effects, (i) => "Таблица эффектов №" + (i + 1), new Set());
 
         const unlockNames = new Set();
         (card.unlocks || []).forEach((u, i) => {
@@ -283,6 +293,7 @@
                 add(title + ": персонал — целое число (или пусто).");
             }
             checkParams(up.params, title, "параметр");
+            validateTables(up.effects, (n) => title + ", таблица эффектов №" + (n + 1), new Set());
         });
 
         const pic = card.pictures || {};
@@ -315,16 +326,7 @@
         if (pic.referenceOff) lines.push("справка: нет");
         if (pic.gallery) lines.push("галерея: " + (oneLine(pic.galleryTitle) || "Галерея"));
 
-        for (const table of card.effects || []) {
-            if (isBlankTable(table)) continue;
-            lines.push("", "эффекты: " + captionForCommand(table.caption));
-            if (table.remove) {
-                lines.push("удалить");
-                continue;
-            }
-            lines.push(splitCells(table.columns).join(" | "));
-            for (const row of listLines(table.rows)) lines.push(splitCells(row).join(" | "));
-        }
+        pushTables(lines, card.effects);
 
         for (const u of card.unlocks || []) {
             if (!u.remove && isBlankUnlock(u)) continue;
@@ -365,9 +367,28 @@
                 continue;
             }
             lines.push(...fieldLines(up));
+            /* Таблицы эффектов уровня - внутри блока улучшения: бот
+             * относит "эффекты:" после строки "улучшение:" к нему */
+            pushTables(lines, up.effects);
         }
 
         return lines.join("\n");
+    }
+
+    /* Таблицы эффектов разделами "эффекты: заголовок" - для постройки
+     * и для улучшения одинаково. Пустую таблицу формы пропускаем,
+     * помеченную на удаление - пишем строкой "удалить" */
+    function pushTables(lines, tables) {
+        for (const table of tables || []) {
+            if (isBlankTable(table)) continue;
+            lines.push("", "эффекты: " + captionForCommand(table.caption));
+            if (table.remove) {
+                lines.push("удалить");
+                continue;
+            }
+            lines.push(splitCells(table.columns).join(" | "));
+            for (const row of listLines(table.rows)) lines.push(splitCells(row).join(" | "));
+        }
     }
 
     /* ================================================================
@@ -424,7 +445,9 @@
         if (columns.length >= 3) lines.push(columns.join(" | "));
         for (const row of listLines(table.rows)) {
             const cells = splitCells(row);
-            if (cells.length === 1) lines.push(cells[0]);
+            /* Продолжение предыдущей строки (пустая первая клетка -
+             * список вариантов под общей подписью) - просто текст */
+            if (cells.length === 1 || (cells.length === 2 && cells[0] === "")) lines.push(cells[cells.length - 1]);
             else if (cells.length === 2) lines.push("**" + cells[0] + ":** " + cells[1]);
             else lines.push(cells.join(" | "));
         }
@@ -510,15 +533,36 @@
             const title = "Улучшение «" + String(up.name).trim() + "»" +
                 (up.status === "built" ? "" : " — проект");
             const lines = ["**" + title + "**"];
-            const cost = costLine(up.cost);
-            if (cost) lines.push("Стоимость строительства: " + cost);
+            if (!isBlank(up.description)) lines.push("", ...listLines(up.description));
+
+            /* Стоимость и условия - той же раскладкой, что в посте
+             * постройки: каждая строка отдельно, заслуги - в доп. условиях
+             * цены и только там (раньше попадали ещё и в цену одной строкой) */
+            const cost = up.cost || {};
             const conditions = buildConditions(up);
-            if (conditions) lines.push("Доп. условия: " + conditions);
-            if (!isBlank(up.staff)) lines.push("Персонал: " + String(up.staff).trim());
-            const effects = filledParamRows(up.params)
-                .map((p) => paramLine(p) + (up.replace ? " (вместо бонуса постройки)" : ""));
-            if (effects.length) lines.push("Пассивный эффект: " + effects.join("; "));
-            if (!isBlank(up.description)) lines.push(...listLines(up.description));
+            if (!isBlank(cost.materials) || !isBlank(cost.gold) || conditions) {
+                lines.push("", "**Стоимость строительства:**",
+                    "Материалы: " + num(cost.materials),
+                    "Золото: " + num(cost.gold),
+                    "Доп. условия: " + (conditions || "-"));
+            }
+
+            const other = listLines(up.other).join("; ");
+            if (!isBlank(up.staff) || other) {
+                lines.push("", "**Требования к эксплуатации:**",
+                    "Персонал: " + num(up.staff),
+                    "Доп. условия: " + (other || "-"));
+            }
+
+            const { passive, active } = effectLines(up);
+            const passiveLines = filledParamRows(up.params)
+                .map((p) => paramLine(p) + (up.replace ? " (вместо бонуса постройки)" : ""))
+                .concat(passive);
+            lines.push("", "**Пассивный эффект:**");
+            lines.push(...(passiveLines.length ? passiveLines : ["Нет Пассивных Эффектов"]));
+            lines.push("", "**Активный эффект:**");
+            lines.push(...(active.length ? active : ["Нет Активных Эффектов"]));
+
             lines.push(...listLines(up.notes));
             blocks.push({ title, text: lines.join("\n") });
         }
@@ -551,6 +595,9 @@
         };
         const req = b.requirements || {};
         const tables = Array.isArray(b.effects) ? b.effects : (b.effects ? [b.effects] : []);
+        /* Таблицы эффектов хозяина - постройки или улучшения - в JSON
+         * бывают объектом и массивом */
+        const tablesOf = (owner) => (Array.isArray(owner.effects) ? owner.effects : (owner.effects ? [owner.effects] : []));
 
         return {
             name: b.name || "",
@@ -597,9 +644,17 @@
                     contracts: list(u.requirements && u.requirements.contracts).join(", "),
                     params: rows(u.requirements && u.requirements.params).map((p) => ({ name: p.name || "", min: p.min ?? "" })),
                 },
+                other: list(u.requirements && u.requirements.other).join("\n"),
                 params: rows(u.params).map((p) => ({ name: p.name || "", bonus: p.bonus ?? "" })),
                 notes: list(u.notes).join("\n"),
                 replace: !!u.paramsReplace,
+                effects: tablesOf(u).map((t) => ({
+                    caption: t.caption || "",
+                    columns: list(t.columns).join(" | "),
+                    rows: list(t.rows).map((row) => (Array.isArray(row) ? row.join(" | ") : String(row))).join("\n"),
+                    remove: false,
+                    existing: true,
+                })),
                 remove: false,
                 existing: true,
             })),

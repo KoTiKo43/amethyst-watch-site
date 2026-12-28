@@ -1453,25 +1453,13 @@ const HELP_TEXT = [
     "!постройка Название + строки — создать постройку (такой нет) или поменять (есть): изменится только написанное",
     "в карточке: общие строки (статус, описание, материалы, золото, заслуги, персонал, параметры, требует, требует параметры, договор, доп. условия, заметки),",
     "разделы: «эффекты: заголовок» (дальше колонки и строки через |), «открывает: тип | название | цена | заметки», «улучшение: Название» (и его строки),",
+    "внутри блока улучшения свои «эффекты: заголовок» - таблица уровня; таблицы самой постройки пиши до блоков улучшений",
     "строка «удалить» внутри раздела убирает таблицу, элемент «Открывает» или улучшение",
     "картинки — вложением к сообщению: первая станет баннером, остальные уйдут в галерею",
     "!постройки — список построек и улучшений",
     "!статус Конюшни | построено — быстрый статус (построено / проект / черновик)",
     "!постройка удалить Конюшни",
     "!отмена — отменить последнее изменение бота",
-    "",
-    "**Журнал разведки:**",
-    "!журнал — сводка по регионам",
-    "!записи 5 — последние записи (номер 1 — самая свежая)",
-    "!запись [дата] Регион X/Y — пример: !запись Луга грёз 7/15",
-    "с комментарием: !запись Луга грёз 7/15 | нашли руины",
-    "!заметка [дата] текст — запись без региона",
-    "!исправить 3 8/15 — поменять запись 3",
-    "!удалить 3 — удалить запись 3",
-    "",
-    "**Склад:**",
-    "!ресурсы — склад аванпоста",
-    "!ресурсы материалы +500 — изменить (материалы / золото / заслуги; +, - или =)",
     "",
     "**Картинки по отдельности:**",
     "!картинка Конюшни — баннер карточки (вложение = картинка)",
@@ -1483,7 +1471,7 @@ const HELP_TEXT = [
     "**Прежние команды тоже работают:**",
     "!постройка новая / изменить Название + поля с новых строк (перенос строки — Shift+Enter)",
     "!улучшение новая / изменить / удалить Название",
-    "!эффекты добавить Название активные + строки таблицы; !эффекты удалить Название активные",
+    "!эффекты добавить Название активные + строки таблицы; !эффекты удалить Название активные (Название - постройка или её улучшение)",
     "!открывает добавить Название + поля; !открывает удалить Название Элемент",
     "",
     "Ошибся в команде — просто удали своё сообщение, пока бот не отработал: удалённые команды не выполняются.",
@@ -1904,39 +1892,50 @@ async function effectsCommand(ctx, io, message, rest, formLines) {
     return effectsShowCommand(ctx, io, message, rest);
 }
 
+/* Хозяин таблиц эффектов: сама постройка или её улучшение - у
+ * улучшения бывают свои таблицы. where - подпись хозяина для
+ * ответов (имя постройки в кавычках-ёлочках или "улучшения X (у Y)"),
+ * change - та же подпись для строки журнала изменений */
+function effectsOwner(t) {
+    if (t.kind === "upgrade") {
+        return {
+            obj: t.upgrade,
+            where: "улучшения «" + t.name + "» (у «" + t.building.name + "»)",
+            change: "улучшения «" + t.name + "» (у " + t.building.name + ")",
+        };
+    }
+    return { obj: t.building, where: "«" + t.building.name + "»", change: "«" + t.building.name + "»" };
+}
+
 /* Показ таблиц эффектов в формате, который можно скопировать,
  * поправить и отправить обратно - бот поймёт свою же выдачу */
 async function effectsShowCommand(ctx, io, message, rest) {
     if (!rest) {
-        return commandError(io, message, "укажи постройку — пример: !эффекты Конюшни");
+        return commandError(io, message, "укажи постройку или улучшение — пример: !эффекты Конюшни");
     }
     const found = matchTarget(ctx, rest);
     if (!found || found.ambiguous) return targetNotFound(io, message, ctx, rest, found);
-    const t = found.target;
-    if (t.kind === "upgrade") {
-        return commandError(io, message,
-            "у улучшений таблиц эффектов не бывает — эффекты живут у самой постройки «" + t.building.name + "»");
-    }
-    const b = t.building;
+    const owner = effectsOwner(found.target);
+    const b = owner.obj;
     const list = effectsListOf(b);
 
-    const lines = ["Эффекты «" + b.name + "» — " +
+    const lines = ["Эффекты " + owner.where + " — " +
         (list.length ? list.length + " " + plural(list.length, "таблица", "таблицы", "таблиц") : "пока пусто") + "."];
     if (list.length === 0) {
-        lines.push("Добавить: !эффекты добавить " + b.name + " активные (или пассивные), а дальше строки таблицы — пример в !помощь");
+        lines.push("Добавить: !эффекты добавить " + found.target.name + " активные (или пассивные), а дальше строки таблицы — пример в !помощь");
     } else {
         lines.push("");
         lines.push("Чтобы поправить — скопируй готовое ниже, исправь и отправь:");
         for (const table of list) {
             lines.push("");
-            lines.push("!эффекты добавить " + b.name + " " + captionForCommand(table.caption));
+            lines.push("!эффекты добавить " + found.target.name + " " + captionForCommand(table.caption));
             lines.push((table.columns || []).join(" | "));
             for (const row of table.rows || []) {
                 lines.push(row.join(" | "));
             }
         }
         lines.push("");
-        lines.push("Удалить таблицу: !эффекты удалить " + b.name + " " +
+        lines.push("Удалить таблицу: !эффекты удалить " + found.target.name + " " +
             list.map((tb) => captionShort(tb.caption || "эффекты")).join(" или "));
     }
     await safeReact(io, message.id, "✅");
@@ -1950,10 +1949,6 @@ async function effectsAddCommand(ctx, io, message, rest, formLines) {
             "укажи заголовок таблицы: активные, пассивные или своё название — пример: !эффекты добавить Конюшни активные");
     }
     const t = split.target;
-    if (t.kind === "upgrade") {
-        return commandError(io, message,
-            "у улучшений таблиц эффектов не бывает — эффекты живут у самой постройки «" + t.building.name + "»");
-    }
     const caption = parseEffectsCaption(split.tail);
     if (!caption) {
         return commandError(io, message,
@@ -1962,7 +1957,8 @@ async function effectsAddCommand(ctx, io, message, rest, formLines) {
     const table = parseEffectsTableLines(formLines);
     if (table.error) return commandError(io, message, table.error);
 
-    const b = t.building;
+    const owner = effectsOwner(t);
+    const b = owner.obj;
     const list = effectsListOf(b);
     const entry = { caption, columns: table.columns, rows: table.rows };
     const existing = list.findIndex((tb) => normRu(tb.caption || "") === normRu(caption));
@@ -1976,12 +1972,12 @@ async function effectsAddCommand(ctx, io, message, rest, formLines) {
 
     saveBuildings(ctx);
     ctx.counts.buildings++;
-    ctx.changes.push("эффекты «" + b.name + "»: таблица «" + caption + "»");
+    ctx.changes.push("эффекты " + owner.change + ": таблица «" + caption + "»");
 
     await safeReact(io, message.id, "✅");
     await safeReply(io, (replaced ? "Обновил таблицу" : "Добавил таблицу") +
-        " «" + caption + "» у «" + b.name + "»: колонок — " + table.columns.length +
-        ", строк — " + table.rows.length + ". Посмотреть как получилось: !эффекты " + b.name);
+        " «" + caption + "» у " + owner.where + ": колонок — " + table.columns.length +
+        ", строк — " + table.rows.length + ". Посмотреть как получилось: !эффекты " + t.name);
 }
 
 async function effectsDeleteCommand(ctx, io, message, rest) {
@@ -1991,20 +1987,18 @@ async function effectsDeleteCommand(ctx, io, message, rest) {
             "укажи заголовок таблицы, которую убрать: активные, пассивные или своё название");
     }
     const t = split.target;
-    if (t.kind === "upgrade") {
-        return commandError(io, message,
-            "у улучшений таблиц эффектов не бывает — эффекты живут у самой постройки «" + t.building.name + "»");
-    }
     const caption = parseEffectsCaption(split.tail);
-    const b = t.building;
+    const owner = effectsOwner(t);
+    const b = owner.obj;
     const list = effectsListOf(b);
     const existing = list.findIndex((tb) => normRu(tb.caption || "") === normRu(caption));
     if (existing < 0) {
         return commandError(io, message,
-            "у «" + b.name + "» нет таблицы «" + caption + "»" +
+            "у " + owner.where + " нет таблицы «" + caption + "»" +
             (list.length ? ". Есть: " + list.map((tb) => "«" + (tb.caption || "эффекты") + "»").join(", ") : " вовсе") +
-            ". Список: !эффекты " + b.name);
+            ". Список: !эффекты " + t.name);
     }
+    const stored = list[existing].caption || caption;
     list.splice(existing, 1);
     if (list.length === 0) {
         delete b.effects;
@@ -2014,10 +2008,10 @@ async function effectsDeleteCommand(ctx, io, message, rest) {
 
     saveBuildings(ctx);
     ctx.counts.buildings++;
-    ctx.changes.push("удалена таблица эффектов «" + caption + "» (у " + b.name + ")");
+    ctx.changes.push("удалена таблица эффектов «" + stored + "» (у " + owner.change + ")");
 
     await safeReact(io, message.id, "✅");
-    await safeReply(io, "Удалил таблицу «" + caption + "» у «" + b.name + "»" +
+    await safeReply(io, "Удалил таблицу «" + stored + "» у " + owner.where +
         (list.length ? " (осталось: " + list.length + ")" : "") + ". Вернуть можно: !отмена");
 }
 
@@ -3101,23 +3095,39 @@ function stripCardMarks(line) {
  * указания для картинок и разделы. Здесь проверяется только
  * синтаксис; смысл (есть ли такая постройка, таблица, улучшение)
  * проверяет planCard - ему нужны данные. Возвращает { fields,
- * unknown, pictures, sections } либо { error }. */
+ * unknown, pictures, sections } либо { error }.
+ *
+ * Разделы идут до конца сообщения или до следующего раздела. Внутри
+ * блока "улучшение: Название" свои таблицы эффектов: строка
+ * "эффекты: ..." после неё относится к улучшению (и до следующего
+ * "улучшение:", "открывает:" или конца карточки). Таблицы самой
+ * постройки пишут до блоков улучшений - так их раскладывает и
+ * карточка, которую печатает бот */
 function parseCardLines(lines) {
     const top = [];
     const sections = [];
-    let current = null;
+    let current = null;   // текущий раздел верхнего уровня
+    let nested = null;    // текущая таблица эффектов внутри блока улучшения
     lines.forEach((raw, idx) => {
         const line = stripCardMarks(String(raw).replace(/\r/g, "").trim());
         if (!line) return;
         const m = line.match(CARD_SECTION_RE);
         if (m) {
-            /* start - поправка для нумерации строк таблицы в подсказках
-             * об ошибках (строки сообщения считаются с единицы) */
-            current = { kind: cardSectionKind(m[1]), head: m[2].trim(), lines: [], start: idx + 2 };
+            const kind = cardSectionKind(m[1]);
+            if (kind === "effects" && current && current.kind === "upgrades") {
+                /* start - поправка для нумерации строк таблицы в подсказках
+                 * об ошибках (строки сообщения считаются с единицы) */
+                nested = { head: m[2].trim(), lines: [], start: idx + 2 };
+                current.tables.push(nested);
+                return;
+            }
+            current = { kind, head: m[2].trim(), lines: [], tables: [], start: idx + 2 };
             sections.push(current);
+            nested = null;
             return;
         }
-        if (current) current.lines.push(line);
+        if (nested) nested.lines.push(line);
+        else if (current) current.lines.push(line);
         else top.push(line);
     });
 
@@ -3152,32 +3162,9 @@ function parseCardLines(lines) {
         const body = sec.lines.filter((l) => !isRemoveLine(l));
 
         if (sec.kind === "effects") {
-            const caption = parseEffectsCaption(sec.head);
-            if (!caption) {
-                return { error: "после «эффекты:» напиши заголовок таблицы: активные, пассивные или своё название - пример: эффекты: активные" };
-            }
-            if (remove && body.length) {
-                return { error: "в разделе «эффекты: " + caption + "» оставь только строку «удалить» - таблицу нельзя и удалить, и задать сразу" };
-            }
-            if (remove) {
-                parsed.push({ kind: "effects", caption, remove: true });
-                continue;
-            }
-            if (body.length === 0) {
-                return { error: "в разделе «эффекты: " + caption + "» нет таблицы - после заголовка нужны колонки и строки через | (пример: !шаблон). Убрать таблицу целиком - строка «удалить»" };
-            }
-            /* Строка "поле: значение" среди строк таблицы - это поле
-             * постройки, которое записали после раздела */
-            const stray = body.slice(1).find((l) => {
-                const f = splitFieldLine(l);
-                return !!f && !!FIELD_BY_ALIAS[normRu(f.key)];
-            });
-            if (stray) {
-                return { error: "строка «" + stray + "» выглядит как поле постройки, а стоит внутри таблицы эффектов. Общие строки пиши до разделов (эффекты, открывает, улучшение)" };
-            }
-            const table = parseEffectsTableLines(body, sec.start);
-            if (table.error) return { error: "таблица «" + caption + "»: " + table.error };
-            parsed.push({ kind: "effects", caption, remove: false, table });
+            const table = parseEffectTableSection(sec, "");
+            if (table.error) return { error: table.error };
+            parsed.push({ kind: "effects", caption: table.caption, remove: table.remove, table: table.table });
             continue;
         }
 
@@ -3247,13 +3234,54 @@ function parseCardLines(lines) {
         }
         const fields = Object.assign({}, f.fields);
         delete fields["название"];
-        if (remove && (Object.keys(fields).length || body.length > 1)) {
+        if (remove && (Object.keys(fields).length || body.length > 1 || sec.tables.length)) {
             return { error: "в разделе «улучшение: " + name + "» оставь только строку «удалить»" };
         }
-        parsed.push({ kind: "upgrades", name, remove, fields });
+        /* Таблицы эффектов улучшения - те же правила, что у постройки;
+         * подсказки об ошибках подписываем именем улучшения */
+        const tables = [];
+        for (const raw of sec.tables) {
+            const table = parseEffectTableSection(raw, "улучшение «" + name + "»: ");
+            if (table.error) return { error: table.error };
+            tables.push({ caption: table.caption, remove: table.remove, table: table.table });
+        }
+        parsed.push({ kind: "upgrades", name, remove, fields, tables });
     }
 
     return { fields: form.fields, unknown: form.unknown, pictures, sections: parsed };
+}
+
+/* Один раздел "эффекты: <заголовок>" карточки: заголовок, строка
+ * "удалить" или колонки и строки через "|". where - подпись хозяина
+ * для подсказок об ошибках (пусто у самой постройки, "улучшение X: "
+ * у таблицы улучшения). Возвращает { caption, remove, table }
+ * либо { error } */
+function parseEffectTableSection(sec, where) {
+    const remove = sec.lines.some(isRemoveLine);
+    const body = sec.lines.filter((l) => !isRemoveLine(l));
+    const caption = parseEffectsCaption(sec.head);
+    if (!caption) {
+        return { error: where + "после «эффекты:» напиши заголовок таблицы: активные, пассивные или своё название - пример: эффекты: активные" };
+    }
+    if (remove && body.length) {
+        return { error: where + "в разделе «эффекты: " + caption + "» оставь только строку «удалить» - таблицу нельзя и удалить, и задать сразу" };
+    }
+    if (remove) return { caption, remove: true };
+    if (body.length === 0) {
+        return { error: where + "в разделе «эффекты: " + caption + "» нет таблицы - после заголовка нужны колонки и строки через | (пример: !шаблон). Убрать таблицу целиком - строка «удалить»" };
+    }
+    /* Строка "поле: значение" среди строк таблицы - это поле
+     * постройки или улучшения, которое записали после раздела */
+    const stray = body.slice(1).find((l) => {
+        const f = splitFieldLine(l);
+        return !!f && !!FIELD_BY_ALIAS[normRu(f.key)];
+    });
+    if (stray) {
+        return { error: where + "строка «" + stray + "» выглядит как поле постройки, а стоит внутри таблицы эффектов. Общие строки пиши до разделов (эффекты, открывает, улучшение)" };
+    }
+    const table = parseEffectsTableLines(body, sec.start);
+    if (table.error) return { error: where + "таблица «" + caption + "»: " + table.error };
+    return { caption, remove: false, table };
 }
 
 /* Цена в строке "открывает: тип | название | цена": одна или несколько
@@ -3548,8 +3576,36 @@ function planCard(ctx, cardName, card, attachments) {
         const result = applyFieldsToTarget(ctx, target, sec.fields);
         if (result.error) return { error: "улучшение «" + sec.name + "»: " + result.error };
         plan.warnings.push(...result.warnings);
+
+        /* Таблицы эффектов улучшения: те же действия, что у таблиц
+         * постройки (добавить / заменить / та же / удалить), только
+         * хозяин - улучшение. Дубль заголовка внутри одного блока -
+         * ошибка, как и дубль раздела */
+        const tables = effectsListOf(existing || {});
+        const captions = new Set();
+        for (const tb of sec.tables) {
+            if (captions.has(normRu(tb.caption))) {
+                return { error: "улучшение «" + sec.name + "»: таблица «" + tb.caption + "» встречается в блоке дважды - оставь одну" };
+            }
+            captions.add(normRu(tb.caption));
+            const i = tables.findIndex((x) => normRu(x.caption || "") === normRu(tb.caption));
+            if (i >= 0) tb.caption = tables[i].caption || tb.caption;
+            if (tb.remove) {
+                if (i < 0) {
+                    return { error: "у улучшения «" + sec.name + "» нет таблицы «" + tb.caption + "»" +
+                        (tables.length ? ". Есть: " + tables.map((x) => "«" + (x.caption || "эффекты") + "»").join(", ") : "") };
+                }
+                tb.action = "remove";
+            } else {
+                tb.action = i >= 0 && sameTable(tables[i], tb.table)
+                    ? "same"
+                    : (i >= 0 ? "replace" : "add");
+            }
+        }
+
         if (existing) {
-            sec.action = result.diffs.length ? "edit" : "same";
+            const tablesChanged = sec.tables.some((tb) => tb.action !== "same");
+            sec.action = result.diffs.length || tablesChanged ? "edit" : "same";
         } else {
             sec.action = "create";
         }
@@ -3559,6 +3615,37 @@ function planCard(ctx, cardName, card, attachments) {
         plan.removeBanner || plan.removeReference ||
         card.sections.some((sec) => sec.action !== "same");
     return { plan };
+}
+
+/* Записывает в хозяина (постройка или улучшение) таблицы эффектов
+ * из проверенного плана: add, replace, remove; same пропускается.
+ * Чужие поля старой таблицы (если будут) не трогаем. label -
+ * подпись хозяина для ответа ("улучшение X: " у таблиц улучшения,
+ * пусто у самой постройки) */
+function applyEffectTables(owner, planned, done, label) {
+    if (!planned || planned.length === 0) return;
+    const tables = effectsListOf(owner);
+    for (const sec of planned) {
+        if (sec.action === "same") continue;
+        const i = tables.findIndex((tb) => normRu(tb.caption || "") === normRu(sec.caption));
+        if (sec.action === "remove") {
+            tables.splice(i, 1);
+            done.push(label + "таблица «" + sec.caption + "»: удалена");
+        } else {
+            const entry = sec.action === "replace" ? Object.assign({}, tables[i]) : {};
+            entry.caption = sec.caption;
+            entry.columns = sec.table.columns;
+            entry.rows = sec.table.rows;
+            if (sec.action === "replace") tables[i] = entry;
+            else tables.push(entry);
+            done.push(label + "таблица «" + sec.caption + "»: " +
+                (sec.action === "replace" ? "обновлена" : "добавлена") +
+                " (" + sec.table.rows.length + " " +
+                plural(sec.table.rows.length, "строка", "строки", "строк") + ")");
+        }
+    }
+    if (tables.length === 0) delete owner.effects;
+    else owner.effects = tables;
 }
 
 /* Исполняет проверенный план: сначала скачивает картинки (не
@@ -3619,24 +3706,7 @@ async function applyCard(ctx, io, message, plan) {
         if (sec.action === "same") continue;
 
         if (sec.kind === "effects") {
-            const tables = effectsListOf(b);
-            const i = tables.findIndex((tb) => normRu(tb.caption || "") === normRu(sec.caption));
-            if (sec.action === "remove") {
-                tables.splice(i, 1);
-                done.push("таблица «" + sec.caption + "»: удалена");
-            } else {
-            /* Чужие поля старой таблицы (если будут) не трогаем */
-            const entry = sec.action === "replace" ? Object.assign({}, tables[i]) : {};
-            entry.caption = sec.caption;
-                entry.columns = sec.table.columns;
-                entry.rows = sec.table.rows;
-                if (sec.action === "replace") tables[i] = entry;
-                else tables.push(entry);
-                done.push("таблица «" + sec.caption + "»: " + (sec.action === "replace" ? "обновлена" : "добавлена") +
-                    " (" + sec.table.rows.length + " " + plural(sec.table.rows.length, "строка", "строки", "строк") + ")");
-            }
-            if (tables.length === 0) delete b.effects;
-            else b.effects = tables;
+            applyEffectTables(b, [sec], done, "");
             continue;
         }
 
@@ -3659,18 +3729,21 @@ async function applyCard(ctx, io, message, plan) {
         /* улучшение */
         const ups = Array.isArray(b.upgrades) ? b.upgrades : (b.upgrades = []);
         const i = ups.findIndex((u) => normRu(u.name) === normRu(sec.name));
+        const tablesLabel = "улучшение «" + sec.name + "»: ";
         if (sec.action === "remove") {
             ups.splice(i, 1);
             done.push("улучшение «" + sec.name + "»: удалено");
         } else if (sec.action === "create") {
             const up = { name: sec.name, status: "project" };
             applyFieldsToTarget(ctx, { kind: "upgrade", name: sec.name, building: b, upgrade: up }, sec.fields);
+            applyEffectTables(up, sec.tables, done, tablesLabel);
             orderKeys(up, UPGRADE_KEY_ORDER);
             ups.push(up);
             done.push("улучшение «" + sec.name + "»: добавлено — " + (STATUS_RU[up.status] || up.status));
         } else {
             const res = applyFieldsToTarget(ctx, { kind: "upgrade", name: sec.name, building: b, upgrade: ups[i] }, sec.fields);
-            done.push("улучшение «" + sec.name + "»: " + res.diffs.join(", "));
+            if (res.diffs.length) done.push("улучшение «" + sec.name + "»: " + res.diffs.join(", "));
+            applyEffectTables(ups[i], sec.tables, done, tablesLabel);
         }
     }
 
@@ -3713,8 +3786,8 @@ const BUILDING_KEY_ORDER = [
     "galleries", "referenceImage",
 ];
 const UPGRADE_KEY_ORDER = [
-    "name", "status", "paramsReplace", "description", "cost",
-    "requirements", "params", "notes",
+    "name", "status", "description", "cost", "requirements", "paramsReplace",
+    "params", "notes", "effects",
 ];
 
 function orderKeys(obj, order) {
@@ -3778,22 +3851,29 @@ function unlockCardText(u) {
  * же собирает страница "Мастерская"); для показа в Discord подписи
  * в нём делает жирными cardForShow */
 function buildingCardText(b) {
-    const lines = ["!постройка " + b.name, ...cardFieldLines(b)];
-    for (const table of effectsListOf(b)) {
-        lines.push("");
-        lines.push("эффекты: " + captionForCommand(table.caption));
-        lines.push((table.columns || []).join(" | "));
-        for (const row of table.rows || []) lines.push(Array.isArray(row) ? row.join(" | ") : String(row));
-    }
+    const lines = ["!постройка " + b.name, ...cardFieldLines(b), ...effectsCardLines(b)];
     for (const u of b.unlocks || []) {
         lines.push("");
         lines.push("открывает: " + unlockCardText(u));
     }
     for (const up of b.upgrades || []) {
         lines.push("");
-        lines.push("улучшение: " + up.name, ...cardFieldLines(up));
+        lines.push("улучшение: " + up.name, ...cardFieldLines(up), ...effectsCardLines(up));
     }
     return lines.join("\n");
+}
+
+/* Таблицы эффектов хозяина (постройки или улучшения) строками
+ * карточки: перед каждой - пустая строка и заголовок "эффекты: ..." */
+function effectsCardLines(owner) {
+    const lines = [];
+    for (const table of effectsListOf(owner)) {
+        lines.push("");
+        lines.push("эффекты: " + captionForCommand(table.caption));
+        lines.push((table.columns || []).join(" | "));
+        for (const row of table.rows || []) lines.push(Array.isArray(row) ? row.join(" | ") : String(row));
+    }
+    return lines;
 }
 
 /* Карточка для показа в Discord: подписи полей и заголовки разделов
@@ -3896,10 +3976,15 @@ const CARD_TEMPLATE = [
     "параметры: Здоровье +4",
     "замещает: да",
     "",
+    "эффекты: активные",
+    "Эффект | Описание",
+    "Что даёт этот уровень | пример строки",
+    "",
     "Как это работает:",
     "• такой постройки нет — создам её; есть — поменяю только то, что написано;",
     "• статус: проект, построено или черновик;",
     "• общие строки пиши до разделов (эффекты, открывает, улучшение);",
+    "• таблицы эффектов улучшения пиши внутри его блока — после строки «улучшение: Название»; таблицы самой постройки — до блоков улучшений;",
     "• строка «удалить» внутри раздела убирает таблицу, элемент «Открывает» или улучшение;",
     "• картинки — вложением к этому же сообщению: первая станет баннером, остальные уйдут в галерею «Галерея». Уточнить можно строками «баннер», «справка: Подпись», «галерея: Название»;",
     "• готовую карточку существующей постройки покажет !карточка Название.",
@@ -4650,10 +4735,13 @@ async function selfTest() {
         !kon10.effects.some((t) => (t.caption || "").includes("Пассивные")));
     check("заход 10: показ возвращает копируемый вид",
         io10.replies.some((t) => t.includes("!эффекты добавить") && t.includes("Эффект |")));
+    const krysha10 = kon10.upgrades.find((u) => u.name === "Крыша");
+    check("заход 10: эффекты улучшению добавлены командой !эффекты",
+        !!krysha10 && Array.isArray(krysha10.effects) && krysha10.effects.length === 1 &&
+        krysha10.effects[0].caption === "Активные эффекты" && krysha10.effects[0].rows[0][0] === "Держит дождь" &&
+        io10.replies.some((t) => t.includes("Добавил таблицу «Активные эффекты» у улучшения «Крыша»")));
     check("заход 10: кривая строка поймана",
         io10.replies.some((t) => t.includes("ячейк") && t.includes("вместо")));
-    check("заход 10: эффекты улучшению не дали",
-        io10.replies.some((t) => t.includes("у улучшений таблиц эффектов не бывает")));
     check("заход 10: несуществующая постройка",
         io10.replies.some((t) => t.includes("не нашёл")));
     check("заход 10: удаление несуществующей таблицы",
@@ -4887,9 +4975,9 @@ async function selfTest() {
         kuznya.upgrades.length === 1 && kuznya.upgrades[0].name === "Механический горн" &&
         kuznya.upgrades[0].status === "project" && kuznya.upgrades[0].paramsReplace === true &&
         kuznya.upgrades[0].cost.materials === 4000 && kuznya.upgrades[0].params[0].bonus === 2);
-    check("заход 18: порядок полей как у прежних команд",
+    check("заход 18: порядок полей как у построек в файле",
         Object.keys(kuznya).join(",") === "name,status,image,imageAlt,description,cost,requirements,params,notes,effects,unlocks,upgrades" &&
-        Object.keys(kuznya.upgrades[0]).join(",") === "name,status,paramsReplace,cost,params");
+        Object.keys(kuznya.upgrades[0]).join(",") === "name,status,cost,paramsReplace,params");
     const reply18 = io18.replies.find((t) => t.includes("Создал постройку"));
     check("заход 18: ответ перечисляет сделанное",
         !!reply18 && reply18.includes("Создал постройку «Кузня на холме» — Проект.") &&
@@ -5258,6 +5346,70 @@ async function selfTest() {
         JSON.stringify(names27b) === JSON.stringify(expect27b));
     check("заход 27: чистый текст карточки пишется без «доп-условия»",
         !bld.buildings.some((b) => buildingCardText(b).includes("доп-условия")));
+
+    /* Заход 28: таблицы эффектов внутри блока улучшения */
+    const io28 = makeIo();
+    const ctx28 = createCtx();
+    const gorn = "улучшение: Механический горн";
+    await handleMessages(ctx28, io28, [
+        fake("!постройка Кузня на холме\n" + gorn + "\n\nэффекты: Добыча\nРуда | Штук в день\nЖелезо | 9\n\nэффекты: активные\nЭффект\nЖарче горн"),
+        fake("!постройка Кузня на холме\n" + gorn + "\n\nэффекты: Добыча\nРуда | Штук в день\nЖелезо | 9\n\nэффекты: активные\nЭффект\nЖарче горн"),
+        fake("!постройка Кузня на холме\n" + gorn + "\n\nэффекты: добыча\nРуда | Штук в день\nЖелезо | 10"),
+        fake("!постройка Кузня на холме\nулучшение: Механическая молот\n\nэффекты: пассивные\nЭффект\nБьёт сам"),
+        fake("!постройка Кузня на холме\n" + gorn + "\nэффекты: активные\nудалить"),
+        fake("!постройка Кузня на холме\n" + gorn + "\nэффекты: активные\nудалить"),
+        fake("!постройка Кузня на холме\n" + gorn + "\nэффекты: активные\nЭффект | База\nТолько одна"),
+        fake("!постройка Кузня на холме\n" + gorn + "\nэффекты: активные\nЭффект\nЖарче\nстатус: проект"),
+        fake("!постройка Кузня на холме\n" + gorn + "\nэффекты: добыча\nЭффект\nА\nэффекты: Добыча\nЭффект\nБ"),
+        fake("!постройка Кузня на холме\n" + gorn + "\nэффекты: добыча\nРуда | Штук в день\nЖелезо | 11\nудалить"),
+        fake("!эффекты Механический горн"),
+        fake("!эффекты удалить Механический горн добыча"),
+        fake("!эффекты добавить Механическая молот активные\nЭффект\nМолот сам"),
+        fake("!постройка Кузня на холме\n" + gorn + "\n\nэффекты: Добыча\nРуда | Штук в день\nЖелезо | 12"),
+    ]);
+    finishShift(ctx28, io28);
+    bld = loadJson("data/buildings.json");
+    const kuznya28 = bld.buildings.find((b) => b.name === "Кузня на холме");
+    const gorn28 = kuznya28.upgrades.find((u) => u.name === "Механический горн");
+    const molot28 = kuznya28.upgrades.find((u) => u.name === "Механическая молот");
+    check("заход 28: две таблицы добавлены в улучшение, заменены и одна удалена",
+        gorn28.effects.length === 1 && gorn28.effects[0].caption === "Добыча" &&
+        gorn28.effects[0].rows[0][1] === "12" &&
+        io28.replies.some((t) => t.includes("улучшение «Механический горн»: таблица «Добыча»: добавлена (1 строка)")) &&
+        io28.replies.some((t) => t.includes("улучшение «Механический горн»: таблица «Активные эффекты»: удалена")));
+    check("заход 28: та же карточка - ничего не поменял; регистр заголовка не тронут",
+        io28.replies.some((t) => t.includes("У «Кузня на холме» и так всё именно так")) &&
+        io28.replies.some((t) => t.includes("таблица «Добыча»: обновлена (1 строка)")));
+    check("заход 28: новое улучшение только с таблицей",
+        !!molot28 && molot28.status === "project" && molot28.effects.length === 2 &&
+        molot28.effects[0].caption === "Пассивные эффекты" && molot28.effects[1].caption === "Активные эффекты" &&
+        Object.keys(molot28).join(",") === "name,status,effects");
+    check("заход 28: таблица самой постройки не тронута",
+        kuznya28.effects.length === 2 && kuznya28.effects[1].rows[0][1] === "4");
+    check("заход 28: подсказки об ошибках подписаны улучшением",
+        io28.replies.some((t) => t.includes("у улучшения «Механический горн» нет таблицы «Активные эффекты»")) &&
+        io28.replies.some((t) => t.includes("улучшение «Механический горн»: таблица «Активные эффекты»: строка") && t.includes("1 ячейка вместо 2")) &&
+        io28.replies.some((t) => t.includes("улучшение «Механический горн»: строка «статус: проект» выглядит как поле постройки")) &&
+        io28.replies.some((t) => t.includes("таблица «Добыча» встречается в блоке дважды")) &&
+        io28.replies.some((t) => t.includes("улучшение «Механический горн»: в разделе «эффекты: добыча» оставь только строку «удалить»")));
+    check("заход 28: !эффекты показывает и удаляет таблицу улучшения",
+        io28.replies.some((t) => t.includes("Эффекты улучшения «Механический горн» (у «Кузня на холме») — 1 таблица")) &&
+        io28.replies.some((t) => t.includes("Удалил таблицу «Добыча» у улучшения «Механический горн» (у «Кузня на холме»)")));
+    /* карточки всех построек - туда и обратно */
+    const io28b = makeIo();
+    const ctx28b = createCtx();
+    const cards28 = bld.buildings.map((b) => cardForShow(buildingCardText(b)));
+    const before28 = rawBuildings();
+    await handleMessages(ctx28b, io28b, cards28.map((text) => fake(text)));
+    const res28b = finishShift(ctx28b, io28b);
+    check("заход 28: карточки с таблицами улучшений возвращаются без изменений",
+        io28b.replies.filter((t) => t.includes("и так всё именно так")).length === cards28.length &&
+        rawBuildings() === before28 && !res28b.text.includes("сайт обновится"));
+    const kuznyaCard28 = cards28.find((t) => t.startsWith("!постройка Кузня на холме"));
+    check("заход 28: карточка печатает таблицы улучшения внутри его блока",
+        !!kuznyaCard28 && kuznyaCard28.includes("**улучшение: Механический горн**\n") &&
+        kuznyaCard28.indexOf("**улучшение: Механический горн**") < kuznyaCard28.indexOf("**эффекты: Добыча**\nРуда | Штук в день\nЖелезо | 12") &&
+        kuznyaCard28.indexOf("**эффекты: Добыча**\nРуда | Штук в день\nЖелезо | 12") < kuznyaCard28.indexOf("**улучшение: Механическая молот**"));
 
     /* Формат файла: 4 пробела, JSON живой */
     const raw = fs.readFileSync(LOGS_PATH, "utf8");
