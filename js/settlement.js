@@ -258,6 +258,7 @@ function validateBuildings(buildings) {
 
             checkCost(owner, up.cost, errors);
             checkParams(owner, up.params, errors);
+            checkEffectsRows(owner, up.effects, errors);
             checkRequirementsFormat(owner, up.requirements, knownParams, errors);
         }
     }
@@ -871,6 +872,11 @@ function upgradesBlock(upgrades) {
         ${upgrades.map(renderUpgrade).join("\n        ")}`;
 }
 
+/* Улучшение (уровень постройки): стоимость, требования, вердикт
+ * проекта, бонусы к параметрам, заметки и - если уровень их имеет -
+ * собственные таблицы эффектов (у "Второго уровня" постов появляется
+ * активный эффект, которого не было на первом). Описание улучшения
+ * показываем абзацем перед эффектами */
 function renderUpgrade(up) {
     const items = (up.params || []).map((p) =>
         "<li>Параметр: " + esc(p.name) + " <b>" + bonusText(p.bonus) + "</b></li>"
@@ -889,9 +895,11 @@ function renderUpgrade(up) {
           ${costBlock(up.cost)}
           ${requirementsBlock(up.requirements)}
           ${up.status === "project" ? projectVerdictBlock(up) : ""}
-          <ul>
+          ${up.description ? "<p>" + esc(up.description) + "</p>" : ""}
+          ${items.length ? `<ul>
             ${items.join("\n            ")}
-          </ul>
+          </ul>` : ""}
+          ${effectsBlocks(up.effects)}
         </details>`;
 }
 
@@ -936,14 +944,15 @@ function renderUnlock(u) {
     );
 
     /* Заметки внутри - записки (блок note): панель "Открывает" уже
-       своя рамка, хватает рукописной строки */
+       своя рамка, хватает рукописной строки. Без заметок (например,
+       помощник, который просто доступен) - пустого списка не выводим */
     return `
         <details class="unlock">
           <summary><span class="unlock__kind">${esc(u.label)}:</span> ${esc(u.name)}</summary>
           ${costBlock(u.cost, "")}
-          <ul class="note">
+          ${items.length ? `<ul class="note">
             ${items.join("\n            ")}
-          </ul>
+          </ul>` : ""}
         </details>`;
 }
 

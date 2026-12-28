@@ -194,8 +194,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     /* Блок-fieldset: легенда, инструменты (галочка "удалить" - только у
      * существующего в данных - и кнопка "убрать из формы") и тело.
-     * removed - галочка уже стоит (так бывает в восстановленном черновике) */
-    function blockShell(legendText, existing, removed) {
+     * removed - галочка уже стоит (так бывает в восстановленном черновике);
+     * removeLabel - подпись галочки ("Удалить у постройки" или "Удалить у улучшения") */
+    function blockShell(legendText, existing, removed, removeLabel) {
         const root = make("fieldset", "workshop-block");
         root.dataset.item = "";
         root.append(make("legend", "workshop-block__legend", legendText));
@@ -208,7 +209,7 @@ document.addEventListener("DOMContentLoaded", () => {
             removeBox.type = "checkbox";
             removeBox.dataset.remove = "";
             removeBox.checked = !!removed;
-            label.append(removeBox, document.createTextNode("Удалить у постройки"));
+            label.append(removeBox, document.createTextNode(removeLabel || "Удалить у постройки"));
             tools.append(label);
         }
         const drop = make("button", "workshop-block__drop", "Убрать из формы");
@@ -239,9 +240,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     /* Таблица эффектов: заголовок (активные, пассивные или свой),
-     * колонки и строки через "|" */
-    function effectItem(value) {
-        const shell = blockShell("Таблица эффектов", value.existing, value.remove);
+     * колонки и строки через "|". options - для таблиц внутри улучшения:
+     * своя легенда блока и своя подпись галочки удаления */
+    function effectItem(value, options) {
+        const opts = options || {};
+        const shell = blockShell(opts.legend || "Таблица эффектов", value.existing, value.remove, opts.removeLabel);
         const kind = selectInput([
             ["active", "Активные эффекты"],
             ["passive", "Пассивные эффекты"],
@@ -296,8 +299,9 @@ document.addEventListener("DOMContentLoaded", () => {
         return { root: shell.root, read };
     }
 
-    /* Улучшение (уровень постройки): поля как у постройки, только
-     * без "Открывает" и картинок */
+    /* Улучшение (уровень постройки): поля как у постройки, плюс свои
+     * таблицы эффектов (то, что даёт именно этот уровень). Без
+     * "Открывает" и картинок */
     function upgradeItem(value) {
         const shell = blockShell("Улучшение", value.existing, value.remove);
         const name = textInput("", "Например, Второй уровень");
@@ -309,10 +313,17 @@ document.addEventListener("DOMContentLoaded", () => {
         const reqParamsBox = make("div", "workshop-form__list");
         const reqParams = makeList(reqParamsBox, (v) => paramItem(v, "Порог"));
         const contracts = textInput("", "Договор с гильдией");
+        const other = area(2, "По одному условию на строку: нанят хотя бы один НПС Ученый");
         const paramsBox = make("div", "workshop-form__list");
         const params = makeList(paramsBox, (v) => paramItem(v, "Бонус"));
         const notes = area(2, "По одной заметке на строку");
         const replace = checkField("Замещает базу: уровень пишет новый итог параметра, а не прирост");
+        const effectsBox = make("div", "workshop-form__list");
+        effectsBox.dataset.upgradeEffects = "";
+        const effects = makeList(effectsBox, (v) => effectItem(v, {
+            legend: "Таблица эффектов уровня",
+            removeLabel: "Удалить у улучшения",
+        }));
 
         name.value = value.name || "";
         status.value = value.status || "project";
@@ -320,10 +331,12 @@ document.addEventListener("DOMContentLoaded", () => {
         staff.value = value.staff == null ? "" : value.staff;
         requires.value = (value.requires && value.requires.buildings) || "";
         contracts.value = (value.requires && value.requires.contracts) || "";
+        other.value = value.other || "";
         notes.value = value.notes || "";
         replace.input.checked = !!value.replace;
         reqParams.fill((value.requires && value.requires.params) || []);
         params.fill(value.params || []);
+        effects.fill(value.effects || []);
 
         shell.body.append(
             row(field("Название", name, "workshop-form__field--grow"), field("Статус", status)),
@@ -331,6 +344,7 @@ document.addEventListener("DOMContentLoaded", () => {
             costRow(cost, field("Персонал", staff)),
             row(field("Требует построек", requires, "workshop-form__field--grow"),
                 field("Договор", contracts, "workshop-form__field--grow")),
+            field("Дополнительные условия", other),
             group("Требуемые параметры поселения", reqParamsBox,
                 addButton("+ Требование к параметру", () => {
                     reqParams.add();
@@ -343,6 +357,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 })),
             field("Заметки", notes),
             replace.label,
+            group("Эффекты уровня — таблицы", effectsBox,
+                addButton("+ Таблица эффектов уровня", () => {
+                    effects.add();
+                    update();
+                })),
         );
         applyRemoveState(shell.root);
         const read = () => ({
@@ -356,9 +375,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 contracts: contracts.value,
                 params: reqParams.read().map((p) => ({ name: p.name, min: p.num })),
             },
+            other: other.value,
             params: params.read().map((p) => ({ name: p.name, bonus: p.num })),
             notes: notes.value,
             replace: replace.input.checked,
+            effects: effects.read(),
             remove: isRemoved(shell),
         });
         return { root: shell.root, read };
@@ -598,13 +619,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
     /* Какие блоки списка "существующие" (с галочкой "удалить") - по
      * порядку в списке. В read() этого нет, а черновику нужно: у
-     * восстановленного блока галочка должна остаться на месте */
+     * восстановленного блока галочка должна остаться на месте. У таблиц
+     * эффектов внутри улучшений - свой массив на каждое улучшение */
     function existingFlags() {
         const flags = {};
         for (const key of Object.keys(listContainers)) {
             flags[key] = [...listContainers[key].children]
-                .map((item) => !!item.querySelector("[data-remove]"));
+                .map((item) => !!item.querySelector(":scope > .workshop-block__tools [data-remove]"));
         }
+        flags.upgradeEffects = [...listContainers.upgrades.children].map((item) =>
+            [...item.querySelectorAll("[data-upgrade-effects] > .workshop-block")]
+                .map((table) => !!table.querySelector(":scope > .workshop-block__tools [data-remove]")));
         return flags;
     }
 
@@ -668,6 +693,26 @@ document.addEventListener("DOMContentLoaded", () => {
                 return copy;
             });
         }
+
+        /* Таблицы эффектов внутри улучшений - те же галочки, по своим
+         * спискам (одно улучшение - один массив) */
+        const tableFlags = known && draft.existing && Array.isArray(draft.existing.upgradeEffects)
+            ? draft.existing.upgradeEffects
+            : [];
+        card.upgrades = (card.upgrades || []).map((up, index) => {
+            const copy = Object.assign({}, up);
+            copy.effects = (Array.isArray(copy.effects) ? copy.effects : []).map((table, j) => {
+                const t = Object.assign({}, table);
+                if (tableFlags[index] && tableFlags[index][j]) {
+                    t.existing = true;
+                } else {
+                    delete t.existing;
+                    delete t.remove;
+                }
+                return t;
+            });
+            return copy;
+        });
 
         current = known ? buildings.find((b) => b.name === draft.pick) : null;
         pick.value = known ? draft.pick : "";
